@@ -1099,9 +1099,10 @@ func buildOpenAIParams(model *ai.Model, req ai.TranscriptContext, opts *OpenAIOp
 		if compat.ZaiToolStream {
 			params["tool_stream"] = true
 		}
-	} else if hasToolHistory(req.Messages) {
-		// Anthropic (via LiteLLM/proxy) requires a tools param when the conversation
-		// already contains tool_calls / tool results — send an empty array.
+	} else if compat.RequiresToolsWithToolHistory && hasToolHistory(req.Messages) {
+		// Some proxies in front of Anthropic (older LiteLLM) require a tools
+		// param when the conversation already contains tool calls or results;
+		// pi sends an empty array only when compat asks (7a6bd5a97).
 		params["tools"] = []map[string]any{}
 	}
 

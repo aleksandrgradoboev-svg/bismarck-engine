@@ -25,7 +25,7 @@ import (
 // at e3bc05e8 by testdata/transcript/capture-completions-native.mts (the same
 // bodies as at 95fbc0499: these fixtures remove no tool).
 
-const completionsNativeCaptureFile = "testdata/transcript/completions-native-e3bc05e8.json"
+const completionsNativeCaptureFile = "testdata/transcript/completions-native-bd6ea5c9.json"
 
 // completionsNativeCase is one captured case: pi's model, its raw context, and
 // the body pi built from them — or, for a stream that failed before building

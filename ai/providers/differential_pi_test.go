@@ -882,7 +882,8 @@ func TestDiffOpenAIOffTriState(t *testing.T) {
 
 func TestDiffEmptyToolsWithToolHistory(t *testing.T) {
 	// hasToolHistory: when the conversation already has tool calls/results and no
-	// tools are supplied, pi sends tools:[] (breaks Anthropic-via-proxy otherwise).
+	// tools are supplied, pi omits tools (vLLM 0.20+ rejects tools: []) unless
+	// compat.requiresToolsWithToolHistory asks for the empty array (7a6bd5a97).
 	req := baseReq()
 	req.Messages = append(req.Messages,
 		ai.AssistantMessage{
@@ -893,10 +894,14 @@ func TestDiffEmptyToolsWithToolHistory(t *testing.T) {
 		},
 		ai.ToolResultMessage{ToolCallID: "c1", ToolName: "f", Content: ai.ContentList{ai.TextContent{Text: "ok"}}},
 	)
-	body := mustBuildOpenAIParams(t, openAIModel(nil), req, &OpenAIOptions{})
+	if body := mustBuildOpenAIParams(t, openAIModel(nil), req, &OpenAIOptions{}); has(body, "tools") {
+		t.Fatalf("tools must be omitted by default, even with tool history, got %v", body["tools"])
+	}
+	model := openAIModel(func(m *ai.Model) { m.Compat = json.RawMessage(`{"requiresToolsWithToolHistory":true}`) })
+	body := mustBuildOpenAIParams(t, model, req, &OpenAIOptions{})
 	tools, ok := body["tools"].([]map[string]any)
 	if !ok {
-		t.Fatalf("tools should be present (empty array) when conversation has tool history, got %T %v", body["tools"], body["tools"])
+		t.Fatalf("tools should be present (empty array) with the compat flag and tool history, got %T %v", body["tools"], body["tools"])
 	}
 	if len(tools) != 0 {
 		t.Fatalf("tools should be an empty array, got %v", tools)
@@ -946,7 +951,8 @@ func TestDiffSendsToolChoiceWithoutTools(t *testing.T) {
 	}
 
 	// Tool history with no tools: `tools` is the empty array a proxied Anthropic
-	// model needs, and tool_choice rides along with it.
+	// model needs (compat.requiresToolsWithToolHistory since pi 7a6bd5a97), and
+	// tool_choice rides along with it.
 	req := baseReq()
 	req.Messages = append(req.Messages,
 		ai.AssistantMessage{
@@ -957,7 +963,9 @@ func TestDiffSendsToolChoiceWithoutTools(t *testing.T) {
 		},
 		ai.ToolResultMessage{ToolCallID: "c1", ToolName: "f", Content: ai.ContentList{ai.TextContent{Text: "ok"}}},
 	)
-	body2 := mustBuildOpenAIParams(t, openAIModel(nil), req, &OpenAIOptions{ToolChoice: "none"})
+	body2 := mustBuildOpenAIParams(t, openAIModel(func(m *ai.Model) {
+		m.Compat = json.RawMessage(`{"requiresToolsWithToolHistory":true}`)
+	}), req, &OpenAIOptions{ToolChoice: "none"})
 	tools, ok := body2["tools"].([]map[string]any)
 	if !ok || len(tools) != 0 {
 		t.Fatalf("tools should still be the empty array, got %T %v", body2["tools"], body2["tools"])

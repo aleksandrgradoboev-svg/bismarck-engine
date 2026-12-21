@@ -65,9 +65,14 @@ type openAICompletionsCompat struct {
 	SupportsLongCacheRetention                  bool
 	RequiresReasoningContentOnAssistantMessages bool
 	RequiresToolResultName                      bool
-	RequiresAssistantAfterToolResult            bool
-	RequiresThinkingAsText                      bool
-	ZaiToolStream                               bool
+	// RequiresToolsWithToolHistory sends "tools": [] on a request without
+	// tools whose conversation holds tool calls or results. Some proxies in
+	// front of Anthropic need it, such as older LiteLLM; vLLM 0.20+ rejects
+	// it. Default: false, the field is omitted (pi 7a6bd5a97, #11891).
+	RequiresToolsWithToolHistory     bool
+	RequiresAssistantAfterToolResult bool
+	RequiresThinkingAsText           bool
+	ZaiToolStream                    bool
 	// ThinkingTokenBudgetField is the top-level request field used to cap
 	// reasoning tokens from the caller's ThinkingBudgets (pi types.ts:596-606,
 	// upstream b23741269). Reasoning and the answer share max_tokens on these
@@ -196,6 +201,7 @@ func detectOpenAICompat(model *ai.Model) openAICompletionsCompat {
 		SupportsLongCacheRetention:                  !(isTogether || isCloudflareWorkersAI || isCloudflareAiGateway || isNvidia || isAntLing),
 		RequiresReasoningContentOnAssistantMessages: isDeepSeek,
 		RequiresToolResultName:                      false,
+		RequiresToolsWithToolHistory:                false,
 		RequiresAssistantAfterToolResult:            false,
 		RequiresThinkingAsText:                      false,
 		ZaiToolStream:                               false,
@@ -230,6 +236,7 @@ func getOpenAICompat(model *ai.Model) openAICompletionsCompat {
 	applyCompat(o, "supportsLongCacheRetention", &c.SupportsLongCacheRetention)
 	applyCompat(o, "requiresReasoningContentOnAssistantMessages", &c.RequiresReasoningContentOnAssistantMessages)
 	applyCompat(o, "requiresToolResultName", &c.RequiresToolResultName)
+	applyCompat(o, "requiresToolsWithToolHistory", &c.RequiresToolsWithToolHistory)
 	applyCompat(o, "requiresAssistantAfterToolResult", &c.RequiresAssistantAfterToolResult)
 	applyCompat(o, "requiresThinkingAsText", &c.RequiresThinkingAsText)
 	applyCompat(o, "zaiToolStream", &c.ZaiToolStream)
