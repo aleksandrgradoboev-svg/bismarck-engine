@@ -978,9 +978,11 @@ func TestGoogleOnPayloadErrorFailsStream(t *testing.T) {
 }
 
 // TestGoogleNeverCallsOnResponse: pi's google-generative-ai adapter hands the
-// request to the @google/genai client and never calls onResponse (no call in
-// google-generative-ai.ts at 8676a0dcd), so a hook that would fail the stream
-// is never reached, on success or on an HTTP error.
+// request to the @google/genai client and never calls onResponse for a
+// successful response (no call in google-generative-ai.ts), so a hook that
+// would fail the stream is never reached on success. An HTTP error reaches it
+// since upstream 8a57d42a, through retryGoogleRequest:
+// TestErrorResponsesReachOnResponseLikePi.
 func TestGoogleNeverCallsOnResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -989,7 +991,6 @@ func TestGoogleNeverCallsOnResponse(t *testing.T) {
 		want   ai.StopReason
 	}{
 		{"success", http.StatusOK, googleSSE, ai.StopToolUse},
-		{"http error", http.StatusBadRequest, `{"error":{"code":400,"message":"bad","status":"INVALID_ARGUMENT"}}`, ai.StopError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -486,6 +486,9 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 		// fetch's own headers timeout bounds the wait.
 		cfg := retryFromOptions(opts.StreamOptions, nil)
 		cfg.timeoutMs = undiciHeadersTimeoutMs
+		// retryGoogleRequest reports each failed attempt's status (upstream
+		// 8a57d42a); @google/genai's ApiError has no headers, so they are {}.
+		cfg.onErrorResponse = errorResponseReporter(opts.StreamOptions, model, func(*http.Response) map[string]string { return map[string]string{} })
 		resp, err := sendWithRetry(ctx, build, cfg)
 		if err != nil {
 			// Neither @google/genai nor pi's catch adds to fetch's rejection.
@@ -506,13 +509,18 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 				return
 			}
 		}
-		// No OnResponse: pi hands the request to the @google/genai client,
-		// which owns the fetch, and its google adapter never calls onResponse.
+		// No OnResponse for a successful response: pi hands the request to the
+		// @google/genai client, which owns the fetch; only a failed attempt is
+		// reported, by retryGoogleRequest.
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			// Read through fetch, so a connection that drops mid-body fails
 			// the stream "terminated", as @google/genai's rejected read does.
 			data, err := readFetchErrorBody(ctx, fetchBody{ctx, respBody})
 			if err != nil {
+				fail(err)
+				return
+			}
+			if err := reportErrorResponse(ctx, cfg, resp); err != nil {
 				fail(err)
 				return
 			}

@@ -55,6 +55,35 @@ type retryConfig struct {
 	// shouldRetry, which runs on each one whatever retries remain, invalidates
 	// its token cache on a 401 (see StreamAnthropic's federation arm).
 	onErrorStatus func(status int)
+	// onErrorResponse, when set, is pi's retryProviderRequest onErrorResponse
+	// (upstream 8a57d42a): each attempt that failed with an HTTP status reaches
+	// the caller's onResponse once the SDK has read its body and thrown, unless
+	// the signal aborted, and before the retry decision; an error from it fails
+	// the request. sendWithRetry calls it for an attempt it retries; for the
+	// response it returns the adapter does (reportErrorResponse), once the body
+	// is read.
+	onErrorResponse func(resp *http.Response) error
+}
+
+// reportErrorResponse hands a non-2xx response whose body has been read to
+// cfg.onErrorResponse, unless ctx is done: pi's catch throws the abort before
+// it reports anything.
+func reportErrorResponse(ctx context.Context, cfg retryConfig, resp *http.Response) error {
+	if cfg.onErrorResponse == nil || (ctx != nil && ctx.Err() != nil) {
+		return nil
+	}
+	return cfg.onErrorResponse(resp)
+}
+
+// errorResponseReporter is the onErrorResponse of an adapter whose
+// successful responses reach opts.OnResponse with headers(resp).
+func errorResponseReporter(opts ai.StreamOptions, model *ai.Model, headers func(*http.Response) map[string]string) func(*http.Response) error {
+	if opts.OnResponse == nil {
+		return nil
+	}
+	return func(resp *http.Response) error {
+		return opts.OnResponse(ai.ProviderResponse{Status: resp.StatusCode, Headers: headers(resp)}, model)
+	}
 }
 
 // retryFromOptions mirrors pi's `maxRetries: options?.maxRetries ?? 0` passed
@@ -696,6 +725,9 @@ func sendWithRetry(ctx context.Context, build func() (*http.Request, error), cfg
 			// checks the signal before it reads a retry delay.
 			if aborted() {
 				return nil, errRequestAborted
+			}
+			if err := reportErrorResponse(ctx, cfg, resp); err != nil {
+				return nil, err
 			}
 			if cfg.providerError != nil {
 				providerMsg = cfg.providerError(resp.StatusCode, body)

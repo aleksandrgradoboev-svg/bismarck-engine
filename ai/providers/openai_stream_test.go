@@ -707,11 +707,14 @@ func TestOpenAIStreamDoneEndsTheReadingLikePi(t *testing.T) {
 	}
 }
 
-// pi awaits onResponse only once the SDK has a 2xx response, and a throw from it
-// fails the stream in both adapters.
+// pi awaits onResponse once the SDK has a 2xx response, and a throw from it
+// fails the stream in both adapters. The capture's http-400 rows predate
+// upstream 8a57d42a, since which an error response reaches onResponse too:
+// TestErrorResponsesReachOnResponseLikePi answers them, from
+// testdata/error-response, which this capture's openai 7.19.0 cannot.
 func TestOpenAIStreamOnResponseLikePi(t *testing.T) {
 	c := loadOpenAIStreamCapture(t)
-	for _, name := range []string{"on-response-throws", "http-400", "http-400-on-response-throws"} {
+	for _, name := range []string{"on-response-throws"} {
 		for _, adapter := range []string{"completions", "responses"} {
 			t.Run(adapter+"/"+name, func(t *testing.T) {
 				row, ok := c.Hooks[adapter+"/"+name]
@@ -739,7 +742,9 @@ func TestOpenAIStreamOnResponseLikePi(t *testing.T) {
 // over as http.NoBody, ends in the adapters' post-loop checks.
 func TestOpenAIStreamNullBodyLikePi(t *testing.T) {
 	c := loadOpenAIStreamCapture(t)
-	for _, name := range []string{"empty-body", "null-body-204", "null-body-205", "custom-fetch-null-body", "custom-fetch-null-body-500"} {
+	// custom-fetch-null-body-500 predates upstream 8a57d42a: see
+	// TestErrorResponsesReachOnResponseLikePi.
+	for _, name := range []string{"empty-body", "null-body-204", "null-body-205", "custom-fetch-null-body"} {
 		for _, adapter := range []string{"completions", "responses"} {
 			t.Run(adapter+"/"+name, func(t *testing.T) {
 				row, ok := c.Hooks[adapter+"/"+name]

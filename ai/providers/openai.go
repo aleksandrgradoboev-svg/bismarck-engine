@@ -273,7 +273,9 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 			}
 			return r, nil
 		}
-		resp, err := sendWithRetry(ctx, build, retryFromOptions(opts.StreamOptions, openaiSDKErrorMessage))
+		retry := retryFromOptions(opts.StreamOptions, openaiSDKErrorMessage)
+		retry.onErrorResponse = errorResponseReporter(opts.StreamOptions, model, func(r *http.Response) map[string]string { return flattenHeaders(r.Header) })
+		resp, err := sendWithRetry(ctx, build, retry)
 		if err != nil {
 			fail(openaiFetchError(err))
 			return
@@ -287,12 +289,17 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 				fail(err)
 				return
 			}
+			// The SDK threw; retryProviderRequest reports the status (upstream 8a57d42a).
+			if err := reportErrorResponse(ctx, retry, resp); err != nil {
+				fail(err)
+				return
+			}
 			fail(formatCompletionsHTTPError(resp.StatusCode, data))
 			return
 		}
-		// pi awaits onResponse once the SDK has a 2xx response — for any other
-		// status the SDK throws before withResponse resolves, so the hook never
-		// runs — and a throw from it fails the stream.
+		// pi awaits onResponse once the SDK has a 2xx response — an error
+		// response the SDK throws for reaches it through retryProviderRequest
+		// (reportErrorResponse) — and a throw from it fails the stream.
 		if opts.OnResponse != nil {
 			if err := opts.OnResponse(ai.ProviderResponse{Status: resp.StatusCode, Headers: flattenHeaders(resp.Header)}, model); err != nil {
 				fail(err)
