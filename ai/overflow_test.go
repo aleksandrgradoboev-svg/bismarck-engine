@@ -59,6 +59,48 @@ func TestIsContextOverflowErrors(t *testing.T) {
 	}
 }
 
+// OpenCode Go reports its request body cap as HTTP 400. The "Upstream request
+// failed" prefix also matches a transient retry pattern, so overflow must win
+// to compact instead of resending (pi e2e8a4fb, #12625).
+func TestIsContextOverflowOpenCodeGoBodySize(t *testing.T) {
+	text := `400: {"param":null,"type":"invalid_request_error","code":"invalid_request_error","message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes (request_id: gw-ede9672ddf8c-33635dd)"}`
+	message := overflowErrorMessage(text, "opencode-go")
+	if !IsContextOverflow(message, 1_000_000) {
+		t.Fatalf("IsContextOverflow(%q) = false, want true", text)
+	}
+	if !IsRetryableAssistantError(message) {
+		t.Fatalf("the text is no longer retryable too; the case no longer shows that overflow must be checked first")
+	}
+}
+
+// request_too_large must be a complete error code, not part of another
+// identifier (pi 32c7f6d7, #12343).
+func TestIsContextOverflowRequestTooLargeCode(t *testing.T) {
+	for _, text := range []string{
+		"request_too_large",
+		`400 {"error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}`,
+		"Anthropic error: REQUEST_TOO_LARGE",
+		// Beyond pi: JavaScript's "i" without "u" folds no non-ASCII letter into [a-z].
+		string(rune(0x212a)) + "request_too_large" + string(rune(0x17f)),
+	} {
+		if !IsContextOverflow(overflowErrorMessage(text, ""), 0) {
+			t.Errorf("IsContextOverflow(%q) = false, want true", text)
+		}
+	}
+	for _, text := range []string{
+		`400 {"code":"plugin_request_too_large","message":"plugin input rejected"}`,
+		"400 invalid_request_error: my_plugin_request_too_large_flag was set",
+		"Unknown error code xrequest_too_large",
+		"Unknown error code request_too_large2",
+		"Unknown error code request_too_large_flag",
+		"Unknown error code Xrequest_too_large", // beyond pi: "i" covers the class too
+	} {
+		if IsContextOverflow(overflowErrorMessage(text, ""), 200000) {
+			t.Errorf("IsContextOverflow(%q) = true, want false", text)
+		}
+	}
+}
+
 // Regression for #9482. HTTP 413 is a request-size error for every provider,
 // but a bodyless HTTP 400 is only known to indicate overflow for Cerebras.
 func TestIsContextOverflowBodylessOnlyForCerebras(t *testing.T) {
@@ -100,6 +142,10 @@ func TestIsContextOverflowHTTP413(t *testing.T) {
 		if IsContextOverflow(overflowErrorMessage(text, ""), 0) {
 			t.Errorf("%q is an overflow", text)
 		}
+	}
+	// pi's 413 with a code inside a longer identifier: the status alone is the overflow (#12343).
+	if !IsContextOverflow(overflowErrorMessage(`413: {"code":"plugin_request_too_large","message":"request too large"}`, ""), 0) {
+		t.Errorf("a 413 with a longer code is not an overflow")
 	}
 	// pi "limits HTTP-status matching to failed responses".
 	message := overflowErrorMessage(`OpenAI API error (413): {"message":"failed to parse request"}`, "")
