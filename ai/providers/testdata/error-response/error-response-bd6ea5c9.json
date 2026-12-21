@@ -1,0 +1,503 @@
+{
+	"sha": "bd6ea5c9",
+	"node": "v24.18.0",
+	"sdks": {
+		"@anthropic-ai/sdk": {
+			"version": "0.129.0",
+			"integrity": "sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw=="
+		},
+		"openai": {
+			"version": "7.59.0",
+			"integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw=="
+		},
+		"@google/genai": {
+			"version": "3.6.1",
+			"integrity": "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg=="
+		}
+	},
+	"rows": [
+		{
+			"name": "http-400",
+			"status": 400,
+			"headers": {
+				"content-type": "application/json",
+				"x-request-id": "req-400"
+			},
+			"body": "{\"error\":{\"message\":\"bad request\",\"type\":\"invalid_request_error\"}}"
+		},
+		{
+			"name": "http-400-on-response-throws",
+			"status": 400,
+			"headers": {
+				"content-type": "application/json",
+				"x-request-id": "req-400"
+			},
+			"body": "{\"error\":{\"message\":\"bad request\",\"type\":\"invalid_request_error\"}}",
+			"onResponseThrows": true
+		},
+		{
+			"name": "http-429-retried",
+			"status": 429,
+			"headers": {
+				"content-type": "application/json",
+				"retry-after": "0",
+				"x-request-id": "req-1"
+			},
+			"body": "{\"error\":{\"message\":\"rate limited\",\"type\":\"rate_limit_error\",\"code\":429}}",
+			"maxRetries": 1
+		},
+		{
+			"name": "http-429-retried-on-response-throws",
+			"status": 429,
+			"headers": {
+				"content-type": "application/json",
+				"retry-after": "0",
+				"x-request-id": "req-1"
+			},
+			"body": "{\"error\":{\"message\":\"rate limited\",\"type\":\"rate_limit_error\",\"code\":429}}",
+			"maxRetries": 1,
+			"onResponseThrows": true
+		},
+		{
+			"name": "custom-fetch-null-body-500",
+			"status": 500,
+			"headers": {},
+			"body": "",
+			"customNullBody": true
+		}
+	],
+	"runs": [
+		{
+			"adapter": "completions",
+			"row": "http-400",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 400,
+					"headers": {
+						"content-type": "application/json",
+						"x-request-id": "req-400"
+					},
+					"headerCount": 6
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "400: {\"message\":\"bad request\",\"type\":\"invalid_request_error\"}"
+		},
+		{
+			"adapter": "responses",
+			"row": "http-400",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 400,
+					"headers": {
+						"content-type": "application/json",
+						"x-request-id": "req-400"
+					},
+					"headerCount": 6
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "test API error (400): {\"message\":\"bad request\",\"type\":\"invalid_request_error\"}"
+		},
+		{
+			"adapter": "anthropic",
+			"row": "http-400",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 400,
+					"headers": {
+						"content-type": "application/json",
+						"x-request-id": "req-400"
+					},
+					"headerCount": 6
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "400 {\"error\":{\"message\":\"bad request\",\"type\":\"invalid_request_error\"}}"
+		},
+		{
+			"adapter": "google",
+			"row": "http-400",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 400,
+					"headers": {
+						"content-type": null,
+						"x-request-id": null
+					},
+					"headerCount": 0
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "{\"error\":{\"message\":\"bad request\",\"type\":\"invalid_request_error\"}}"
+		},
+		{
+			"adapter": "completions",
+			"row": "http-400-on-response-throws",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 400,
+					"headers": {
+						"content-type": "application/json",
+						"x-request-id": "req-400"
+					},
+					"headerCount": 6
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "response veto"
+		},
+		{
+			"adapter": "responses",
+			"row": "http-400-on-response-throws",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 400,
+					"headers": {
+						"content-type": "application/json",
+						"x-request-id": "req-400"
+					},
+					"headerCount": 6
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "response veto"
+		},
+		{
+			"adapter": "anthropic",
+			"row": "http-400-on-response-throws",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 400,
+					"headers": {
+						"content-type": "application/json",
+						"x-request-id": "req-400"
+					},
+					"headerCount": 6
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "response veto"
+		},
+		{
+			"adapter": "google",
+			"row": "http-400-on-response-throws",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 400,
+					"headers": {
+						"content-type": null,
+						"x-request-id": null
+					},
+					"headerCount": 0
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "response veto"
+		},
+		{
+			"adapter": "completions",
+			"row": "http-429-retried",
+			"requests": 2,
+			"onResponse": [
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				},
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "429: {\"message\":\"rate limited\",\"type\":\"rate_limit_error\",\"code\":429}"
+		},
+		{
+			"adapter": "responses",
+			"row": "http-429-retried",
+			"requests": 2,
+			"onResponse": [
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				},
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "test API error (429): {\"message\":\"rate limited\",\"type\":\"rate_limit_error\",\"code\":429}"
+		},
+		{
+			"adapter": "anthropic",
+			"row": "http-429-retried",
+			"requests": 2,
+			"onResponse": [
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				},
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "429 {\"error\":{\"message\":\"rate limited\",\"type\":\"rate_limit_error\",\"code\":429}}"
+		},
+		{
+			"adapter": "google",
+			"row": "http-429-retried",
+			"requests": 2,
+			"onResponse": [
+				{
+					"status": 429,
+					"headers": {
+						"content-type": null,
+						"retry-after": null,
+						"x-request-id": null
+					},
+					"headerCount": 0
+				},
+				{
+					"status": 429,
+					"headers": {
+						"content-type": null,
+						"retry-after": null,
+						"x-request-id": null
+					},
+					"headerCount": 0
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "{\"error\":{\"message\":\"rate limited\",\"type\":\"rate_limit_error\",\"code\":429}}"
+		},
+		{
+			"adapter": "completions",
+			"row": "http-429-retried-on-response-throws",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "response veto"
+		},
+		{
+			"adapter": "responses",
+			"row": "http-429-retried-on-response-throws",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "response veto"
+		},
+		{
+			"adapter": "anthropic",
+			"row": "http-429-retried-on-response-throws",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 429,
+					"headers": {
+						"content-type": "application/json",
+						"retry-after": "0",
+						"x-request-id": "req-1"
+					},
+					"headerCount": 7
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "response veto"
+		},
+		{
+			"adapter": "google",
+			"row": "http-429-retried-on-response-throws",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 429,
+					"headers": {
+						"content-type": null,
+						"retry-after": null,
+						"x-request-id": null
+					},
+					"headerCount": 0
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "response veto"
+		},
+		{
+			"adapter": "completions",
+			"row": "custom-fetch-null-body-500",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 500,
+					"headers": {},
+					"headerCount": 0
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "500 status code (no body)"
+		},
+		{
+			"adapter": "responses",
+			"row": "custom-fetch-null-body-500",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 500,
+					"headers": {},
+					"headerCount": 0
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "test API error (500): 500 status code (no body)"
+		},
+		{
+			"adapter": "anthropic",
+			"row": "custom-fetch-null-body-500",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 500,
+					"headers": {},
+					"headerCount": 0
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "500 status code (no body)"
+		},
+		{
+			"adapter": "google",
+			"row": "custom-fetch-null-body-500",
+			"requests": 1,
+			"onResponse": [
+				{
+					"status": 500,
+					"headers": {},
+					"headerCount": 0
+				}
+			],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "{\"error\":{\"message\":\"\",\"code\":500,\"status\":\"\"}}"
+		}
+	]
+}

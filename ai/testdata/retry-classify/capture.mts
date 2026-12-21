@@ -3,13 +3,15 @@
 // in package ai.
 //
 //   node --experimental-strip-types capture.mts <extraction> <out.json> <sha>
-//   e.g. ... capture.mts <dir> classify-59ca40cf.json 59ca40cf
+//   e.g. ... capture.mts <dir> classify-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds packages/ai at <sha> (`git archive <sha> packages/ai` from
 // the upstream clone). No node_modules is needed: utils/retry.ts has only a
 // type import, which --experimental-strip-types erases, and fauxAssistantMessage
-// is rebuilt below. classify-59ca40cf.json was captured from src at 59ca40cf
-// (after v1.4.0); the last commit to change utils/retry.ts is 6e491cfa.
+// is rebuilt below. classify-bd6ea5c9.json was captured from src at bd6ea5c9
+// (v1.10.0 and after; calibrated first: this script before its new rows, run at
+// 59ca40cf, reproduced the previous capture byte for byte); the last commit to
+// change utils/retry.ts is e456b5e5.
 //
 // Every row records three answers: isRetryableAssistantError on the message
 // retry.test.ts would build (fauxAssistantMessage), and RegExp.prototype.test of
@@ -310,6 +312,142 @@ const rows: Row[] = [
 	error("fold: U+017F is not s in a limit", "in\u017Fufficient_quota 429"),
 	error("fold: U+0131 is not i", "t\u0131meout"),
 	error("fold: U+0130 is not I", "T\u0130MEOUT"),
+
+	// retry.test.ts literals added after c3d8ce44 (through bd6ea5c9).
+	error(
+		"pi: Codex websocket lifetime limit (#12124)",
+		"Codex error: Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.",
+	),
+	error("pi: Codex websocket lifetime limit, code (#12124)", "Codex error: websocket_connection_limit_reached"),
+	error("pi: a generic connection limit is not retried", "connection limit reached"),
+	error("pi: socket code ECONNRESET (#12128)", "read ECONNRESET"),
+	error("pi: socket code ETIMEDOUT (#12128)", "connect ETIMEDOUT 140.82.113.3:443"),
+	error("pi: socket code EPIPE (#12128)", "write EPIPE"),
+	error("pi: socket code ECONNREFUSED (#12128)", "connect ECONNREFUSED 127.0.0.1:443"),
+	error("pi: socket code ECONNABORTED (#12128)", "ECONNABORTED"),
+	error("pi: connection reset by peer (#12128)", "Connection reset by peer"),
+	error("pi: socket code inside an identifier", "Invalid value EXECONNRESET"),
+	error("pi: socket code inside an identifier", "Unknown field ETIMEDOUTX"),
+	error("pi: socket code inside an identifier", "Invalid key ERR_EPIPE_ID"),
+	error("pi: upstream SSE stream failed (#12605)", "upstream_error: upstream SSE stream failed"),
+	error("pi: stream cut short mid-reply (#11879)", "Claude Code's stream from Anthropic was cut short after the reply had begun"),
+	error("pi: gateway provider failure (#12227)", "The provider is temporarily unavailable. Retry shortly."),
+	error("pi: gateway provider failure (#12227)", "The upstream provider is temporarily unavailable. Try again shortly."),
+	error("pi: gateway provider failure (#12227)", "The provider ended the response before it was complete."),
+	error("pi: gateway provider failure (#12227)", "The connection to the provider was reset. Retry shortly."),
+	error("pi: gateway provider failure (#12227)", "The provider reported a failure while generating the response."),
+	error("pi: lasting provider unavailable", "Provider unavailable for this model"),
+	error("pi: lasting provider unavailable", "The provider is unavailable in your region"),
+	error("pi: closed connection (#12064)", '{"type":"error","error":{"type":"api_error","message":"Connection closed."}}'),
+	error("pi: request-rate throttle (#12240)", "Your request rate increased too quickly"),
+	error(
+		"pi: request-rate throttle (#2952)",
+		"Request rate increased too quickly. To ensure system stability, please adjust your client logic to scale requests more smoothly over time.",
+	),
+	error("pi: Cloudflare 525", "525 <!DOCTYPE html><title>SSL handshake failed</title>"),
+	error("pi: temporary provider failure", "Unable to process request. Repeat the request later."),
+	error(
+		"pi: temporary provider failure",
+		"waited 73.4s in queue, reaching this model's admission ceiling of 60s; retry after the hinted delay",
+	),
+	error(
+		"pi: temporary provider failure",
+		'{"type":"error","error":{"details":null,"type":"api_error","message":"Unable to complete this request right now. Please try again."},"request_id":"req_011CgfE1bTgPTDsor4TsApFv"}',
+	),
+	error("pi: temporary provider failure", "Provider finish_reason: error"),
+	error("pi: temporary provider failure (#12622)", "Provider stopped with: MALFORMED_RESPONSE"),
+	error("pi: temporary provider failure", "Provider returned an empty response"),
+	error("pi: temporary provider failure", "Upstream error from Relace: The model stopped before completing the response."),
+	error("pi: Bedrock token throttle (#12573)", "Throttling error: Too many tokens, please wait before trying again."),
+	error("pi: Bedrock request throttle (#12573)", "Throttling error: Too many requests, please wait before trying again."),
+	error("pi: does not retry", "Validation error: unexpected Throttling error: prefix"),
+	error("pi: does not retry", "The operation was aborted"),
+	error(
+		"pi: does not retry",
+		'{"type":"error","error":{"type":"invalid_request_error","message":"messages: at least one message is required"}}',
+	),
+	error("pi: does not retry", "Provider finish_reason: content_filter"),
+	error("pi: does not retry (#12622)", "Provider stopped with: MALFORMED_FUNCTION_CALL"),
+	error("pi: does not retry (#12622)", "Provider stopped with: SAFETY"),
+	error("pi: does not retry", '{"type":"error","error":{"type":"api_error","message":"Monthly quota exceeded"}}'),
+
+	// One row per alternative added after c3d8ce44 that no other alternative matches.
+	error("admission ceiling", "Admission Ceiling"),
+	error("^throttling error:", "THROTTLING ERROR: slow down"),
+	error("rate increased too quickly", "rate increased too quickly"),
+	error("status codes: 525", "status 525"),
+	error("provider temporarily unavailable", "provider temporarily unavailable"),
+	error("provider is temporarily unavailable", "Provider_Is_Temporarily_Unavailable"),
+	error('"type": "api_error"', '{"type": "api_error"}'),
+	error("upstream.?sse.?stream.?failed", "upstream-sse-stream-failed"),
+	error("connection.?closed", "connection_closed"),
+	error("socket codes", "econnreset"),
+	error("socket codes", "(EPIPE)"),
+	error("socket codes", "-ECONNABORTED-"),
+	error("connection reset by peer", "CONNECTION RESET BY PEER"),
+	error("websocket.?connection.?limit.?reached", "WebSocket Connection Limit Reached"),
+	error("provider finish_reason: error", "provider finish_reason: ERROR"),
+	error("provider stopped with: error", "Provider stopped with: error"),
+	error("provider stopped with: malformed_response", "provider stopped with: malformed_response"),
+	error("returned an empty response", "it returned an empty response"),
+	error("stopped before completing the response", "the model stopped before completing the response"),
+	error("cut short after the reply had begun", "Cut Short After The Reply Had Begun"),
+	error("ended the response before it was complete", "ended the response before it was complete"),
+	error("connection to the provider was reset", "Connection To The Provider Was Reset"),
+	error("reported a failure while generating the response", "reported a failure while generating the response"),
+	error("repeat the request later", "REPEAT THE REQUEST LATER"),
+
+	// One row per limit alternative added after c3d8ce44, each beside a retryable status it must veto.
+	error('Zhipu "code": 1308', '{"code":1308,"message":"usage limit"} 429'),
+	error('Zhipu "code": "1308"', '429 {"code": "1308"}'),
+	error("reached your monthly ... limit", "You have reached your monthly usage limit (429)"),
+	error("reached today's ... allowance", "reached today's free allowance: 503"),
+	error("Monthly Google AI Ultra allowance reached", "monthly google ai ultra allowance reached 429"),
+	error("is not available on the Google AI Ultra plan", "gemini-x is not available on the Google AI Ultra plan (429)"),
+
+	// Near-misses of the alternatives added after c3d8ce44.
+	error("near-miss: Zhipu code with more digits", '{"code":13080} 429'),
+	error("near-miss: Zhipu code without a colon", '{"code" 1308} 429'),
+	error("near-miss: Zhipu code inside a longer one", '{"code":21308} 429'),
+	error("near-miss", "reached your monthly 429"),
+	error("near-miss", "reached our monthly limit 429"),
+	error("near-miss: throttling not first", " Throttling error: x"),
+	error("near-miss: socket code after a digit", "1ECONNRESET"),
+	error("near-miss: socket code after an underscore", "X_EPIPE"),
+	error("near-miss: socket code before an underscore", "EPIPE_X"),
+	error("near-miss", "provider unavailable"),
+	error("near-miss", "status 526"),
+	error("near-miss", '{"type":"api_errors"}'),
+
+	// The lookarounds of the new alternatives: digits only after 1308, [a-z0-9_] around the socket codes.
+	error("lookahead: a letter after 1308", '{"code":1308a} 429'),
+	error("lookahead: astral after 1308", '{"code":1308' + cp(0x1f600) + "} 429"),
+	error("lookbehind: U+212A before a socket code", cp(0x212a) + "EPIPE"),
+	error("lookahead: astral after a socket code", "EPIPE" + cp(0x1f600)),
+	error("lookahead: non-ASCII letter after a socket code", "ECONNRESET" + cp(0xe9)),
+
+	// "\s" is JavaScript WhiteSpace and LineTerminator; "*" repeats it.
+	error('\\s: spaces around the colon', '{"code" : 1308} 429'),
+	error('\\s: U+00A0', '{"code"' + cp(0xa0) + ":1308} 429"),
+	error('\\s: VT', '{"code"' + cp(0x0b) + ":1308} 429"),
+	error('\\s: U+FEFF', '{"type":' + cp(0xfeff) + '"api_error"}'),
+	error('\\s: U+3000', '{"type"' + cp(0x3000) + ':"api_error"}'),
+	error('\\s: U+2028', '{"type"' + cp(0x2028) + ':"api_error"}'),
+	error('\\s: line break', '{"type":' + cp(0x0a) + '"api_error"}'),
+	error('\\s: NEL is not a space', '{"type":' + cp(0x85) + '"api_error"}'),
+	error('\\s: ZERO WIDTH SPACE is not a space', '{"type":' + cp(0x200b) + '"api_error"}'),
+
+	// ".*?" spans code units other than line terminators, so an astral character too.
+	error(".*?: astral", "reached your monthly " + cp(0x1f600) + " limit 429"),
+	error(".*?: NEL", "reached your monthly " + cp(0x85) + "limit 429"),
+	error(".*?: JS excludes CR", "reached your monthly \rlimit 429"),
+	error(".*?: JS excludes U+2028", "reached your monthly " + cp(0x2028) + "limit 429"),
+	error(".*?: JS excludes LF", "reached your monthly \nlimit 429"),
+	error(".*?: empty", "reached today's allowance 429"),
+
+	// "^" is the start of the input: there is no "m" flag.
+	error("^: after a line break", "x\nThrottling error: y"),
+	error("^: after CR", "x\rThrottling error: y"),
 ];
 
 // Every alternative must decide at least one row on its own: for a retryable

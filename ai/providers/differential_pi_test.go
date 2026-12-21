@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -522,14 +523,14 @@ func TestDiffCloudflareAiGatewayAuthHeader(t *testing.T) {
 }
 
 func TestDiffDetectOpenRouterDeveloperRoleMatrix(t *testing.T) {
-	// pi: isOpenRouterDeveloperRoleModel => anthropic/ or openai/ prefixed models
-	// get supportsDeveloperRole=true; other OpenRouter models get false.
+	// pi b82477b7: only api.openai.com gets the developer role by default;
+	// OpenRouter's openai/ and anthropic/ models, which had it, get system.
 	cases := []struct {
 		id   string
 		want bool
 	}{
-		{"openai/gpt-5", true},
-		{"anthropic/claude-x", true},
+		{"openai/gpt-5", false},
+		{"anthropic/claude-x", false},
 		{"meta/llama", false},
 		{"google/gemini", false},
 	}
@@ -558,16 +559,23 @@ func TestDiffDetectOpenRouterDeveloperRoleMatrix(t *testing.T) {
 }
 
 func TestDiffDeveloperRoleMatrixDirectProviders(t *testing.T) {
-	// pi supportsDeveloperRole: !isNonStandard && !isOpenRouter (for non-prefixed).
+	// pi b82477b7: supportsDeveloperRole is `provider === "openai" ||
+	// baseUrl.includes("api.openai.com")` (#10741: Groq's Qwen template
+	// rejects developer); every other host sends system.
 	cases := []struct {
 		provider string
 		baseURL  string
 		want     bool
 	}{
 		{"openai", "https://api.openai.com/v1", true},
-		{"deepseek", "https://api.deepseek.com/v1", false}, // nonStandard
-		{"xai", "https://api.x.ai/v1", false},              // nonStandard
-		{"together", "https://api.together.ai/v1", false},  // nonStandard
+		{"openai", "https://proxy.example.com/v1", true},                      // the provider alone
+		{"my-proxy", "https://api.openai.com/v1", true},                       // the URL alone
+		{"groq", "https://api.groq.com/openai/v1", false},                     // #10741
+		{"my-azure", "https://my-resource.openai.azure.com/openai/v1", false}, // pi's azureHost case
+		{"custom", "http://localhost:8000/v1", false},                         // a standard host, once developer
+		{"deepseek", "https://api.deepseek.com/v1", false},                    // nonStandard
+		{"xai", "https://api.x.ai/v1", false},                                 // nonStandard
+		{"together", "https://api.together.ai/v1", false},                     // nonStandard
 	}
 	for _, tc := range cases {
 		model := openAIModel(func(m *ai.Model) {
@@ -875,7 +883,8 @@ func TestDiffOpenAIOffTriState(t *testing.T) {
 
 func TestDiffEmptyToolsWithToolHistory(t *testing.T) {
 	// hasToolHistory: when the conversation already has tool calls/results and no
-	// tools are supplied, pi sends tools:[] (breaks Anthropic-via-proxy otherwise).
+	// tools are supplied, pi omits tools (vLLM 0.20+ rejects tools: []) unless
+	// compat.requiresToolsWithToolHistory asks for the empty array (7a6bd5a97).
 	req := baseReq()
 	req.Messages = append(req.Messages,
 		ai.AssistantMessage{
@@ -886,10 +895,14 @@ func TestDiffEmptyToolsWithToolHistory(t *testing.T) {
 		},
 		ai.ToolResultMessage{ToolCallID: "c1", ToolName: "f", Content: ai.ContentList{ai.TextContent{Text: "ok"}}},
 	)
-	body := mustBuildOpenAIParams(t, openAIModel(nil), req, &OpenAIOptions{})
+	if body := mustBuildOpenAIParams(t, openAIModel(nil), req, &OpenAIOptions{}); has(body, "tools") {
+		t.Fatalf("tools must be omitted by default, even with tool history, got %v", body["tools"])
+	}
+	model := openAIModel(func(m *ai.Model) { m.Compat = json.RawMessage(`{"requiresToolsWithToolHistory":true}`) })
+	body := mustBuildOpenAIParams(t, model, req, &OpenAIOptions{})
 	tools, ok := body["tools"].([]map[string]any)
 	if !ok {
-		t.Fatalf("tools should be present (empty array) when conversation has tool history, got %T %v", body["tools"], body["tools"])
+		t.Fatalf("tools should be present (empty array) with the compat flag and tool history, got %T %v", body["tools"], body["tools"])
 	}
 	if len(tools) != 0 {
 		t.Fatalf("tools should be an empty array, got %v", tools)
@@ -939,7 +952,8 @@ func TestDiffSendsToolChoiceWithoutTools(t *testing.T) {
 	}
 
 	// Tool history with no tools: `tools` is the empty array a proxied Anthropic
-	// model needs, and tool_choice rides along with it.
+	// model needs (compat.requiresToolsWithToolHistory since pi 7a6bd5a97), and
+	// tool_choice rides along with it.
 	req := baseReq()
 	req.Messages = append(req.Messages,
 		ai.AssistantMessage{
@@ -950,7 +964,9 @@ func TestDiffSendsToolChoiceWithoutTools(t *testing.T) {
 		},
 		ai.ToolResultMessage{ToolCallID: "c1", ToolName: "f", Content: ai.ContentList{ai.TextContent{Text: "ok"}}},
 	)
-	body2 := mustBuildOpenAIParams(t, openAIModel(nil), req, &OpenAIOptions{ToolChoice: "none"})
+	body2 := mustBuildOpenAIParams(t, openAIModel(func(m *ai.Model) {
+		m.Compat = json.RawMessage(`{"requiresToolsWithToolHistory":true}`)
+	}), req, &OpenAIOptions{ToolChoice: "none"})
 	tools, ok := body2["tools"].([]map[string]any)
 	if !ok || len(tools) != 0 {
 		t.Fatalf("tools should still be the empty array, got %T %v", body2["tools"], body2["tools"])
@@ -1011,6 +1027,49 @@ func TestDiffRequiresAssistantAfterToolResult(t *testing.T) {
 	}
 	if !bridged {
 		t.Fatalf("expected synthetic assistant bridge after tool result before user message: %v", msgs)
+	}
+}
+
+// pi 14b804d80's openai-completions-non-null-assistant-content.test.ts: a
+// tool-call-only assistant message replays with null content by default, ""
+// with requiresNonNullAssistantContent (and no synthetic assistant), and the
+// synthetic assistant still follows the tool result when
+// requiresAssistantAfterToolResult is on as well.
+func TestDiffRequiresNonNullAssistantContent(t *testing.T) {
+	req := baseReq()
+	req.Messages = []ai.Message{
+		ai.NewUserText("Run the command", 1),
+		ai.AssistantMessage{Content: ai.ContentList{ai.ToolCall{ID: "tool-1", Name: "bash", Arguments: map[string]any{"command": "true"}}}, StopReason: ai.StopToolUse},
+		ai.ToolResultMessage{ToolCallID: "tool-1", ToolName: "bash", Content: ai.ContentList{ai.TextContent{Text: "ok"}}},
+		ai.NewUserText("Thanks", 4),
+	}
+	for _, tc := range []struct {
+		compat   string
+		roles    []string
+		contents []any
+	}{
+		{`{}`, []string{"user", "assistant", "tool", "user"}, []any{nil}},
+		{`{"requiresNonNullAssistantContent":true}`, []string{"user", "assistant", "tool", "user"}, []any{""}},
+		{`{"requiresNonNullAssistantContent":true,"requiresAssistantAfterToolResult":true}`,
+			[]string{"user", "assistant", "tool", "assistant", "user"}, []any{"", "I have processed the tool results."}},
+	} {
+		model := openAIModel(func(m *ai.Model) { m.Compat = json.RawMessage(tc.compat) })
+		body := mustBuildOpenAIParams(t, model, req, &OpenAIOptions{})
+		msgs, _ := body["messages"].([]map[string]any)
+		var roles []string
+		var contents []any
+		for _, m := range msgs {
+			if m["role"] == "system" || m["role"] == "developer" {
+				continue
+			}
+			roles = append(roles, m["role"].(string))
+			if m["role"] == "assistant" {
+				contents = append(contents, m["content"])
+			}
+		}
+		if !reflect.DeepEqual(roles, tc.roles) || !reflect.DeepEqual(contents, tc.contents) {
+			t.Errorf("compat %s: roles %v, assistant contents %#v; pi's %v, %#v", tc.compat, roles, contents, tc.roles, tc.contents)
+		}
 	}
 }
 

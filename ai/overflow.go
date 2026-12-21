@@ -55,7 +55,8 @@ import "regexp"
 var overflowPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)prompt (?:is )?too long`),                                                                   // Anthropic and z.ai token overflow
 	regexp.MustCompile(`(?i)prompt exceeds max length`),                                                                 // z.ai CN endpoint token overflow
-	regexp.MustCompile(`(?i)request_too_large`),                                                                         // Anthropic request byte-size overflow (HTTP 413)
+	requestTooLargeCodePattern,                                                                                          // Anthropic request byte-size error code, not a longer identifier (pi 32c7f6d7)
+	regexp.MustCompile(`(?i)decoded body exceeds \d+ bytes`),                                                            // OpenCode Go request byte-size limit, sent as HTTP 400 (pi e2e8a4fb)
 	regexp.MustCompile(`(?i)input is too long for requested model`),                                                     // Amazon Bedrock
 	regexp.MustCompile(`(?i)exceeds the context window`),                                                                // OpenAI (Completions & Responses API)
 	regexp.MustCompile(`(?i)exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))`), // OpenAI-compatible proxies (LiteLLM)
@@ -84,6 +85,15 @@ var overflowPatterns = []*regexp.Regexp{
 	// mentioned in the body.
 	httpRequestSizeOverflowPattern,
 }
+
+// requestTooLargeCodePattern is pi's
+// /(?<![a-z0-9_])request_too_large(?![a-z0-9_])/i (#12343). RE2 has no
+// lookarounds; the stand-ins consume the character they look at, which only
+// matters for whether some match exists, not where. The classes are spelled
+// out of the "i" flag: RE2's (?i)[^a-z0-9_] would also refuse U+212A KELVIN
+// SIGN and U+017F LONG S, which fold to k and s by Unicode, where JavaScript
+// without "u" refuses only A-Z beyond the class.
+var requestTooLargeCodePattern = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])(?i:request_too_large)(?:[^A-Za-z0-9_]|$)`)
 
 // httpRequestSizeOverflowPattern is pi's /^(?:[\w -]+ API error \(413\):|413(?:\s|:|$))/i.
 // Its "i" folds the letters of "API error" only: RE2's (?i) would also let

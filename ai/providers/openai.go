@@ -273,7 +273,9 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 			}
 			return r, nil
 		}
-		resp, err := sendWithRetry(ctx, build, retryFromOptions(opts.StreamOptions, openaiSDKErrorMessage))
+		retry := retryFromOptions(opts.StreamOptions, openaiSDKErrorMessage)
+		retry.onErrorResponse = errorResponseReporter(opts.StreamOptions, model, func(r *http.Response) map[string]string { return flattenHeaders(r.Header) })
+		resp, err := sendWithRetry(ctx, build, retry)
 		if err != nil {
 			fail(openaiFetchError(err))
 			return
@@ -287,12 +289,17 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 				fail(err)
 				return
 			}
+			// The SDK threw; retryProviderRequest reports the status (upstream 8a57d42a).
+			if err := reportErrorResponse(ctx, retry, resp); err != nil {
+				fail(err)
+				return
+			}
 			fail(formatCompletionsHTTPError(resp.StatusCode, data))
 			return
 		}
-		// pi awaits onResponse once the SDK has a 2xx response — for any other
-		// status the SDK throws before withResponse resolves, so the hook never
-		// runs — and a throw from it fails the stream.
+		// pi awaits onResponse once the SDK has a 2xx response — an error
+		// response the SDK throws for reaches it through retryProviderRequest
+		// (reportErrorResponse) — and a throw from it fails the stream.
 		if opts.OnResponse != nil {
 			if err := opts.OnResponse(ai.ProviderResponse{Status: resp.StatusCode, Headers: flattenHeaders(resp.Header)}, model); err != nil {
 				fail(err)
@@ -835,7 +842,7 @@ func buildOpenAIParams(model *ai.Model, req ai.TranscriptContext, opts *OpenAIOp
 		} else if am, ok := asAssistantMsg(m); ok {
 			msg := map[string]any{"role": "assistant"}
 			// Some providers don't accept null content; use an empty string instead.
-			if compat.RequiresAssistantAfterToolResult {
+			if compat.RequiresAssistantAfterToolResult || compat.RequiresNonNullAssistantContent {
 				msg["content"] = ""
 			} else {
 				msg["content"] = nil
@@ -1064,10 +1071,15 @@ func buildOpenAIParams(model *ai.Model, req ai.TranscriptContext, opts *OpenAIOp
 	// Prompt caching (OpenAI native, and long-retention compatible providers).
 	// pi (openai-completions.ts:510-515): prompt_cache_key needs a sessionId,
 	// but prompt_cache_retention is sent independently of any sessionId.
+	// compat.promptCacheKeyMode (pi 0f4d5e960): "enabled" sends the key
+	// whenever caching is active, for compatible proxies; "disabled" never;
+	// "auto" keeps the rule from before, api.openai.com or long retention.
 	retention := resolveCacheRetention(opts.CacheRetention, opts.Env)
-	if opts.SessionID != "" &&
-		((strings.Contains(model.BaseURL, "api.openai.com") && retention != ai.CacheNone) ||
-			(retention == ai.CacheLong && compat.SupportsLongCacheRetention)) {
+	supportsPromptCacheKey := compat.PromptCacheKeyMode == "enabled" ||
+		(compat.PromptCacheKeyMode == "auto" &&
+			(strings.Contains(model.BaseURL, "api.openai.com") ||
+				(retention == ai.CacheLong && compat.SupportsLongCacheRetention)))
+	if opts.SessionID != "" && retention != ai.CacheNone && supportsPromptCacheKey {
 		params["prompt_cache_key"] = clampPromptCacheKey(opts.SessionID)
 	}
 	if retention == ai.CacheLong && compat.SupportsLongCacheRetention {
@@ -1092,9 +1104,10 @@ func buildOpenAIParams(model *ai.Model, req ai.TranscriptContext, opts *OpenAIOp
 		if compat.ZaiToolStream {
 			params["tool_stream"] = true
 		}
-	} else if hasToolHistory(req.Messages) {
-		// Anthropic (via LiteLLM/proxy) requires a tools param when the conversation
-		// already contains tool_calls / tool results — send an empty array.
+	} else if compat.RequiresToolsWithToolHistory && hasToolHistory(req.Messages) {
+		// Some proxies in front of Anthropic (older LiteLLM) require a tools
+		// param when the conversation already contains tool calls or results;
+		// pi sends an empty array only when compat asks (7a6bd5a97).
 		params["tools"] = []map[string]any{}
 	}
 

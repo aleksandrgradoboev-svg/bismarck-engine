@@ -3,7 +3,7 @@
 // transcript_completions_native_test.go in this package.
 //
 //   node --experimental-strip-types capture-completions-native.mts <extraction> <out.json> <sha>
-//   e.g. ... capture-completions-native.mts <dir> completions-native-e3bc05e8.json e3bc05e8
+//   e.g. ... capture-completions-native.mts <dir> completions-native-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds packages/ai at <sha> (`git archive <sha> packages/ai` from
 // the upstream clone) and a node_modules resolving pi-ai's dependencies (the npm
@@ -18,6 +18,13 @@
 // Re-captured at e3bc05e8 with the src's own pinned dependencies (openai 7.19.0
 // nested for pi-ai): the same bytes as at 95fbc0499, which that node_modules
 // also reproduces.
+// Re-captured at bd6ea5c9 on 2026-12-21 with the npm build of pi-ai 1.10.0's
+// node_modules (its SDKs' integrity matches bd6ea5c9's lockfile) plus typebox
+// 1.3.27, the version e3bc05e8's lockfile pins (pi itself has since moved to
+// pi-schema; typebox here only builds the tools' JSON Schema). Calibrated
+// first: e3bc05e8's src on that node_modules reproduced the e3bc05e8 capture
+// byte for byte. The only movement: three grammar-call cases lose
+// `"tools": []`, which pi omits by default since 7a6bd5a97.
 //
 // Each case records its model and its raw context next to the body. The two
 // Kimi cases are packages/ai/test/transcript-tool-changes.test.ts's

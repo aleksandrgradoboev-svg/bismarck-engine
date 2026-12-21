@@ -146,7 +146,8 @@ func TestAnthropicPreferredStrictToolsFallBackToOriginalSchemas(t *testing.T) {
 				strictFallbackTool("ordinary", ""),
 			)
 			original, _ := json.Marshal(transcript)
-			onPayload, onResponse := 0, 0
+			onPayload := 0
+			var onResponse []int
 			opts := strictFallbackOptions()
 			opts.CacheRetention = ai.CacheLong
 			opts.OnPayload = func(payload any, _ *ai.Model) (any, error) {
@@ -159,8 +160,8 @@ func TestAnthropicPreferredStrictToolsFallBackToOriginalSchemas(t *testing.T) {
 				next["stream"] = false
 				return next, nil
 			}
-			opts.OnResponse = func(ai.ProviderResponse, *ai.Model) error {
-				onResponse++
+			opts.OnResponse = func(r ai.ProviderResponse, _ *ai.Model) error {
+				onResponse = append(onResponse, r.Status)
 				return nil
 			}
 			s := StreamAnthropic(context.Background(), strictFallbackModel(h.server.URL), transcript, opts)
@@ -177,8 +178,10 @@ func TestAnthropicPreferredStrictToolsFallBackToOriginalSchemas(t *testing.T) {
 				t.Fatalf("events = %v, want %v", events, want)
 			}
 			payloads := h.bodies()
-			if len(payloads) != 2 || onPayload != 2 || onResponse != 1 {
-				t.Fatalf("requests %d, onPayload %d, onResponse %d; want 2, 2, 1", len(payloads), onPayload, onResponse)
+			// The rejected request and the fallback each report their
+			// response (pi's case since upstream 8a57d42a, #12376).
+			if len(payloads) != 2 || onPayload != 2 || !reflect.DeepEqual(onResponse, []int{400, 200}) {
+				t.Fatalf("requests %d, onPayload %d, onResponse %v; want 2, 2, [400 200]", len(payloads), onPayload, onResponse)
 			}
 			first, second := payloadTools(payloads[0]), payloadTools(payloads[1])
 			if first[0]["strict"] != true {

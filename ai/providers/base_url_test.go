@@ -172,7 +172,7 @@ func TestInvalidBaseURLMatchesPi(t *testing.T) {
 		t.Run(run.API+"/"+run.BaseURL, func(t *testing.T) {
 			onPayload := 0
 			events, final := drain(streamAbortAdapter(t, context.Background(), run.API, run.BaseURL, countingPayload(&onPayload)))
-			if !slices.Equal(events, run.Events) || string(final.StopReason) != run.StopReason || final.ErrorMessage != run.ErrorMessage {
+			if !slices.Equal(events, run.Events) || string(final.StopReason) != run.StopReason || !sameErrorAsCapturedPi(final.ErrorMessage, run.ErrorMessage) {
 				t.Errorf("events %v, stop %s %q\npi:    %v, stop %s %q", events, final.StopReason, final.ErrorMessage, run.Events, run.StopReason, run.ErrorMessage)
 			}
 			if onPayload != run.OnPayload {
@@ -321,7 +321,7 @@ func replayBaseURLRequest(t *testing.T, server *recordingServer, run baseURLRequ
 		diffs = append(diffs, fmt.Sprintf("sent %+v; pi sent %+v", *got, *run.Request))
 	case run.Request == nil && got != nil:
 		diffs = append(diffs, fmt.Sprintf("sent %+v; pi sent nothing and failed %q", *got, run.ErrorMessage))
-	case run.Request == nil && strings.ReplaceAll(final.ErrorMessage, server.port, "{PORT}") != run.ErrorMessage:
+	case run.Request == nil && !sameErrorAsCapturedPi(strings.ReplaceAll(final.ErrorMessage, server.port, "{PORT}"), run.ErrorMessage):
 		diffs = append(diffs, fmt.Sprintf("failed %q; pi %q", final.ErrorMessage, run.ErrorMessage))
 	}
 	if onPayload != run.OnPayload {

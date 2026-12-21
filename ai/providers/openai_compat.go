@@ -61,13 +61,28 @@ type openAICompletionsCompat struct {
 	// introduce additional tools mid-conversation, as Kimi's tool-bearing
 	// system messages. Requires SupportsMidConvoSystemMessages. Default: false;
 	// the generated model catalog enables it for capable models (pi 9e05370b2).
-	SupportsMidConvoToolAdditions               bool
-	SupportsLongCacheRetention                  bool
+	SupportsMidConvoToolAdditions bool
+	SupportsLongCacheRetention    bool
+	// PromptCacheKeyMode controls prompt_cache_key: "auto" sends it to
+	// api.openai.com, or with long retention when SupportsLongCacheRetention;
+	// "enabled" whenever caching is active, for compatible proxies;
+	// "disabled" never. Default: "auto" (pi 0f4d5e960, #9442).
+	PromptCacheKeyMode                          string
 	RequiresReasoningContentOnAssistantMessages bool
 	RequiresToolResultName                      bool
-	RequiresAssistantAfterToolResult            bool
-	RequiresThinkingAsText                      bool
-	ZaiToolStream                               bool
+	// RequiresToolsWithToolHistory sends "tools": [] on a request without
+	// tools whose conversation holds tool calls or results. Some proxies in
+	// front of Anthropic need it, such as older LiteLLM; vLLM 0.20+ rejects
+	// it. Default: false, the field is omitted (pi 7a6bd5a97, #11891).
+	RequiresToolsWithToolHistory     bool
+	RequiresAssistantAfterToolResult bool
+	// RequiresNonNullAssistantContent sends "" instead of null content on
+	// replayed assistant messages with no text (tool-call-only ones), without
+	// the synthetic assistant RequiresAssistantAfterToolResult adds.
+	// Default: false (pi 14b804d80, #8063).
+	RequiresNonNullAssistantContent bool
+	RequiresThinkingAsText          bool
+	ZaiToolStream                   bool
 	// ThinkingTokenBudgetField is the top-level request field used to cap
 	// reasoning tokens from the caller's ThinkingBudgets (pi types.ts:596-606,
 	// upstream b23741269). Reasoning and the answer share max_tokens on these
@@ -150,7 +165,10 @@ func detectOpenAICompat(model *ai.Model) openAICompletionsCompat {
 	useMaxTokens := has("chutes.ai") || isDeepSeek || isMoonshot || isCloudflareAiGateway || isTogether || isNvidia || isAntLing || isZai
 
 	isGrok := provider == "xai" || has("api.x.ai")
-	isOpenRouterDeveloperRoleModel := isOpenRouter && (strings.HasPrefix(model.ID, "anthropic/") || strings.HasPrefix(model.ID, "openai/"))
+	// The developer role is OpenAI's. Other hosts' chat templates often reject
+	// it (#10741: Groq's Qwen template), and every host accepts system, so only
+	// OpenAI's own API gets developer by default (upstream b82477b7).
+	isOpenAI := provider == "openai" || has("api.openai.com")
 	cacheControlFormat := ""
 	if provider == "openrouter" && strings.HasPrefix(model.ID, "anthropic/") {
 		cacheControlFormat = "anthropic"
@@ -180,7 +198,7 @@ func detectOpenAICompat(model *ai.Model) openAICompletionsCompat {
 	// and the generated catalog enables it explicitly on capable models.
 	return openAICompletionsCompat{
 		SupportsStore:                               !isNonStandard,
-		SupportsDeveloperRole:                       isOpenRouterDeveloperRoleModel || (!isNonStandard && !isOpenRouter),
+		SupportsDeveloperRole:                       isOpenAI,
 		SupportsReasoningEffort:                     !isGrok && !isZai && !isMoonshot && !isTogether && !isCloudflareAiGateway && !isNvidia && !isAntLing,
 		SupportsUsageInStreaming:                    true,
 		SupportsFinishReason:                        true,
@@ -191,9 +209,12 @@ func detectOpenAICompat(model *ai.Model) openAICompletionsCompat {
 		SupportsMidConvoSystemMessages:              false,
 		SupportsMidConvoToolAdditions:               false,
 		SupportsLongCacheRetention:                  !(isTogether || isCloudflareWorkersAI || isCloudflareAiGateway || isNvidia || isAntLing),
+		PromptCacheKeyMode:                          "auto",
 		RequiresReasoningContentOnAssistantMessages: isDeepSeek,
 		RequiresToolResultName:                      false,
+		RequiresToolsWithToolHistory:                false,
 		RequiresAssistantAfterToolResult:            false,
+		RequiresNonNullAssistantContent:             false,
 		RequiresThinkingAsText:                      false,
 		ZaiToolStream:                               false,
 		ThinkingTokenBudgetField:                    "",
@@ -225,9 +246,12 @@ func getOpenAICompat(model *ai.Model) openAICompletionsCompat {
 	applyCompat(o, "supportsMidConvoSystemMessages", &c.SupportsMidConvoSystemMessages)
 	applyCompat(o, "supportsMidConvoToolAdditions", &c.SupportsMidConvoToolAdditions)
 	applyCompat(o, "supportsLongCacheRetention", &c.SupportsLongCacheRetention)
+	applyCompat(o, "promptCacheKeyMode", &c.PromptCacheKeyMode)
 	applyCompat(o, "requiresReasoningContentOnAssistantMessages", &c.RequiresReasoningContentOnAssistantMessages)
 	applyCompat(o, "requiresToolResultName", &c.RequiresToolResultName)
+	applyCompat(o, "requiresToolsWithToolHistory", &c.RequiresToolsWithToolHistory)
 	applyCompat(o, "requiresAssistantAfterToolResult", &c.RequiresAssistantAfterToolResult)
+	applyCompat(o, "requiresNonNullAssistantContent", &c.RequiresNonNullAssistantContent)
 	applyCompat(o, "requiresThinkingAsText", &c.RequiresThinkingAsText)
 	applyCompat(o, "zaiToolStream", &c.ZaiToolStream)
 	applyCompat(o, "thinkingTokenBudgetField", &c.ThinkingTokenBudgetField)

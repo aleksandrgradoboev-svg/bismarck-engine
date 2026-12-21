@@ -55,6 +55,35 @@ type retryConfig struct {
 	// shouldRetry, which runs on each one whatever retries remain, invalidates
 	// its token cache on a 401 (see StreamAnthropic's federation arm).
 	onErrorStatus func(status int)
+	// onErrorResponse, when set, is pi's retryProviderRequest onErrorResponse
+	// (upstream 8a57d42a): each attempt that failed with an HTTP status reaches
+	// the caller's onResponse once the SDK has read its body and thrown, unless
+	// the signal aborted, and before the retry decision; an error from it fails
+	// the request. sendWithRetry calls it for an attempt it retries; for the
+	// response it returns the adapter does (reportErrorResponse), once the body
+	// is read.
+	onErrorResponse func(resp *http.Response) error
+}
+
+// reportErrorResponse hands a non-2xx response whose body has been read to
+// cfg.onErrorResponse, unless ctx is done: pi's catch throws the abort before
+// it reports anything.
+func reportErrorResponse(ctx context.Context, cfg retryConfig, resp *http.Response) error {
+	if cfg.onErrorResponse == nil || (ctx != nil && ctx.Err() != nil) {
+		return nil
+	}
+	return cfg.onErrorResponse(resp)
+}
+
+// errorResponseReporter is the onErrorResponse of an adapter whose
+// successful responses reach opts.OnResponse with headers(resp).
+func errorResponseReporter(opts ai.StreamOptions, model *ai.Model, headers func(*http.Response) map[string]string) func(*http.Response) error {
+	if opts.OnResponse == nil {
+		return nil
+	}
+	return func(resp *http.Response) error {
+		return opts.OnResponse(ai.ProviderResponse{Status: resp.StatusCode, Headers: headers(resp)}, model)
+	}
 }
 
 // retryFromOptions mirrors pi's `maxRetries: options?.maxRetries ?? 0` passed
@@ -490,7 +519,38 @@ func sdkFetchError(err error) error {
 	if rejected.timedOut() {
 		return errAPIConnectionTimeout
 	}
-	return errAPIConnection
+	return withCauseDetail(errAPIConnection, rejected)
+}
+
+// withCauseDetail is pi's withCauseDetail (error-body.ts, upstream 4c992154):
+// a connection-level failure carries no status or body, and the SDKs replace
+// its reason with "Connection error.", so the reason is appended —
+// "Connection error.: <reason>" — unless the message already holds it. pi
+// takes the deepest Error of the cause chain, up to five levels, and adds its
+// Node code when the text lacks it: undici's "fetch failed" wraps the
+// socket's "connect ECONNREFUSED 127.0.0.1:8080". The SDKs' timeout error
+// has no cause, so it is never extended (errAPIConnectionTimeout).
+//
+// Go: the port's own client fails with url.Error{Op, URL, Err}, whose Err is
+// the socket's error — for a refused dial *net.OpError, "dial tcp
+// 127.0.0.1:8080: connect: connection refused", the counterpart of undici's
+// socket error with its address. Below it the chain only loses words (the
+// bare errno reads "connection refused", or on Windows "No connection could
+// be made because the target machine actively refused it."), so the reason is
+// the url.Error's Err, and a custom client's own error as it is. Go errors
+// carry no Node code; none is added.
+func withCauseDetail(sdkErr error, rejected *fetchRejection) error {
+	cause := rejected.err
+	var sent *url.Error
+	if errors.As(cause, &sent) && sent.Err != nil {
+		cause = sent.Err
+	}
+	detail := strings.TrimSpace(cause.Error())
+	message := sdkErr.Error()
+	if detail == "" || strings.Contains(message, detail) {
+		return sdkErr
+	}
+	return fmt.Errorf("%s: %s", message, detail)
 }
 
 func (e *fetchRejection) timedOut() bool {
@@ -665,6 +725,9 @@ func sendWithRetry(ctx context.Context, build func() (*http.Request, error), cfg
 			// checks the signal before it reads a retry delay.
 			if aborted() {
 				return nil, errRequestAborted
+			}
+			if err := reportErrorResponse(ctx, cfg, resp); err != nil {
+				return nil, err
 			}
 			if cfg.providerError != nil {
 				providerMsg = cfg.providerError(resp.StatusCode, body)

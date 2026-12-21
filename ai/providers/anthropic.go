@@ -702,6 +702,7 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 				headers.request = []recordEntry{{"anthropic-beta", *betaHeader}}
 			}
 			retry := retryFromOptions(opts.StreamOptions, anthropicSDKErrorMessage)
+			retry.onErrorResponse = errorResponseReporter(opts.StreamOptions, model, responseHeadersRecord)
 			// pi's federation client: one per base URL, config and fetch, so its
 			// token cache outlives the request (anthropicFederationTokens).
 			var tokens *anthropicTokenCache
@@ -759,6 +760,12 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 				fail(err)
 				return
 			}
+			// The SDK threw; retryProviderRequest reports the status before
+			// the strict-tools fallback retries (upstream 8a57d42a).
+			if err := reportErrorResponse(ctx, retry, resp); err != nil {
+				fail(err)
+				return
+			}
 			// Only a rejected request is downgraded, never a started stream.
 			if (ctx == nil || ctx.Err() == nil) && !disablePreferredStrictTools && hasPreferredStrictTools &&
 				isAnthropicStrictToolLimitError(resp.StatusCode, data) {
@@ -776,9 +783,9 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 		}
 		defer resp.Body.Close()
 		respBody := sdkResponseBody(ctx, resp, opts.HTTPClient)
-		// pi awaits onResponse once the SDK has returned the response — the SDK
-		// throws on a non-2xx status first, so an error response never reaches
-		// it — and before pushing start; a throw fails the stream.
+		// pi awaits onResponse once the SDK has returned the response — an error
+		// response the SDK throws for reaches it through retryProviderRequest
+		// (reportErrorResponse) — and before pushing start; a throw fails the stream.
 		if opts.OnResponse != nil {
 			if err := opts.OnResponse(ai.ProviderResponse{Status: resp.StatusCode, Headers: responseHeadersRecord(resp)}, model); err != nil {
 				fail(err)
