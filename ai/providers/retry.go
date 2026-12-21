@@ -490,7 +490,38 @@ func sdkFetchError(err error) error {
 	if rejected.timedOut() {
 		return errAPIConnectionTimeout
 	}
-	return errAPIConnection
+	return withCauseDetail(errAPIConnection, rejected)
+}
+
+// withCauseDetail is pi's withCauseDetail (error-body.ts, upstream 4c992154):
+// a connection-level failure carries no status or body, and the SDKs replace
+// its reason with "Connection error.", so the reason is appended —
+// "Connection error.: <reason>" — unless the message already holds it. pi
+// takes the deepest Error of the cause chain, up to five levels, and adds its
+// Node code when the text lacks it: undici's "fetch failed" wraps the
+// socket's "connect ECONNREFUSED 127.0.0.1:8080". The SDKs' timeout error
+// has no cause, so it is never extended (errAPIConnectionTimeout).
+//
+// Go: the port's own client fails with url.Error{Op, URL, Err}, whose Err is
+// the socket's error — for a refused dial *net.OpError, "dial tcp
+// 127.0.0.1:8080: connect: connection refused", the counterpart of undici's
+// socket error with its address. Below it the chain only loses words (the
+// bare errno reads "connection refused", or on Windows "No connection could
+// be made because the target machine actively refused it."), so the reason is
+// the url.Error's Err, and a custom client's own error as it is. Go errors
+// carry no Node code; none is added.
+func withCauseDetail(sdkErr error, rejected *fetchRejection) error {
+	cause := rejected.err
+	var sent *url.Error
+	if errors.As(cause, &sent) && sent.Err != nil {
+		cause = sent.Err
+	}
+	detail := strings.TrimSpace(cause.Error())
+	message := sdkErr.Error()
+	if detail == "" || strings.Contains(message, detail) {
+		return sdkErr
+	}
+	return fmt.Errorf("%s: %s", message, detail)
 }
 
 func (e *fetchRejection) timedOut() bool {

@@ -143,7 +143,7 @@ func TestAbortBeforeResponseMatchesPi(t *testing.T) {
 				events = append(events, string(ev.Type))
 			}
 			final := stream.Result()
-			if !slices.Equal(events, run.Events) || string(final.StopReason) != run.StopReason || final.ErrorMessage != run.ErrorMessage {
+			if !slices.Equal(events, run.Events) || string(final.StopReason) != run.StopReason || !sameErrorAsCapturedPi(final.ErrorMessage, run.ErrorMessage) {
 				t.Errorf("events %v, stop %s %q\npi:    %v, stop %s %q", events, final.StopReason, final.ErrorMessage, run.Events, run.StopReason, run.ErrorMessage)
 			}
 			if onPayload != run.OnPayload || int(requests.Load()) != run.Requests {

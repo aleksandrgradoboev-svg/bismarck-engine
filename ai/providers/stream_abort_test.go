@@ -283,6 +283,18 @@ func observedTypes(observed *[]string, onEvent func(seen int)) func(any, *ai.Mod
 	}
 }
 
+// sameErrorAsCapturedPi compares an error message with one captured from pi
+// before upstream 4c992154, which appends the reason to the SDKs' "Connection
+// error." (withCauseDetail). Since then pi's reason is undici's text and the
+// port's is net/http's, which no capture can make equal: the SDK's text must
+// match, and a reason must follow it.
+func sameErrorAsCapturedPi(got, pi string) bool {
+	if pi == errAPIConnection.Error() {
+		return strings.HasPrefix(got, pi+": ") && len(got) > len(pi)+2
+	}
+	return got == pi
+}
+
 // assertStreamAbortMatchesPi compares a replayed stream's outcome with the
 // run pi recorded.
 func assertStreamAbortMatchesPi(t *testing.T, run streamAbortRun, observed, events []string, final *ai.AssistantMessage) {
@@ -293,7 +305,7 @@ func assertStreamAbortMatchesPi(t *testing.T, run streamAbortRun, observed, even
 	if !slices.Equal(events, run.Events) {
 		t.Errorf("events %v, pi %v", events, run.Events)
 	}
-	if string(final.StopReason) != run.StopReason || final.ErrorMessage != run.ErrorMessage {
+	if string(final.StopReason) != run.StopReason || !sameErrorAsCapturedPi(final.ErrorMessage, run.ErrorMessage) {
 		t.Errorf("stop %s %q, pi %s %q", final.StopReason, final.ErrorMessage, run.StopReason, run.ErrorMessage)
 	}
 	gotJSON, err := json.Marshal(final.Content)
