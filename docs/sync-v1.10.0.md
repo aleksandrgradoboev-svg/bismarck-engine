@@ -47,3 +47,38 @@ Copilot `reasoning_opaque`) and OpenRouter `native_finish_reason`, each a batch 
 
 Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1` green; `GOOS=linux go build ./...`,
 `GOOS=windows go vet ./ai/...`.
+
+## 3. MCP, part one: transports (2026-12-21)
+
+Files: `packages/mcp/src/transports/{stdio,lines,pipe,streamable-http}.ts`,
+`protocol/jsonrpc.ts`, `client.ts`. Tests are pi's, ported case by case; each fix is also shown
+red on the code before it (Windows, and Linux under WSL for the POSIX cases), and its mutants
+listed in the commit are caught.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `f6278a472` | stdio framing in linear time (`JsonRpcLineReader`) | `mcp/lines.go` | ported as `lineReader`, shared by stdio and pipe; a 32 MiB message in 1 KiB chunks: 0.36 s, 23.8 s for the rescanning mutant |
+| `11fa0516c` | `close()` ends at its deadline when an unreachable helper holds the pipes | `mcp/stdio.go` | ported: after SIGKILL the stdout and stderr read ends are closed. Closing a read end interrupts a blocked read on Windows too (measured before porting). The case is skipped on Windows under `-race`: a race-built launcher exits ~600 ms after stdin closes, after the 500 ms grace, so `taskkill /T` reaches the helper through it, as it should |
+| `99b4e678e` | a server that exits on its own has its group killed | `mcp/stdio.go` | ported (POSIX). The transport now waits for the process apart from the pipes (`cmd.Process.Wait`, not `cmd.Wait`, which closes them) |
+| `42849bb84` | the group is still killed when the server exited but its children hold the pipes | `mcp/stdio.go` | the port already did this; pi's case added as a test. On Windows, `Close` of an exited server only closes stdin, as pi's does, and an exited pid is never sent `taskkill` |
+| `06034b155` | Windows trees killed on host exit | — | **not ported**: pi's host exit hook (`liveServers` + `process.once("exit")`) has no counterpart; Go runs nothing when the host exits, and closing transports is the host's job |
+| `c158fa2ee` | `PipeTransport` | `mcp/pipe.go` | ported as library API (`Pipe`, `PipeHandlers`); pi uses it for pi-env's `RemoteProcess`, the engine has no remote environments yet |
+| `c717e647d` | numeric request ids echoed as strings | `mcp/jsonrpc.go`, `client.go`, `streamablehttp.go` | ported (`ownRequestKey`); pi's test fails with either half alone |
+| `b64e6badd` | SSE lines end at CR, LF or CRLF | `mcp/streamablehttp.go` | ported |
+| `da7e26cc8` | SSE lines read in linear time | `mcp/streamablehttp.go` | the bufio reader was linear already; kept linear in the rewrite, pi's 16 MiB case as a test. The other packages of the commit (ai SSE decoders, env, tui) belong to their own batches |
+| `4a8b60bc3` | `maxMessageBytes` on JSON replies; error bodies read only to the excerpt | `mcp/streamablehttp.go` | JSON limit ported; BOM dropped (also at the start of an SSE stream, as TextDecoder does); the error excerpt was already bounded, test added |
+| `f40984747` | a stream failing the size limit is cancelled | — | already so (`consumeSSE` defers `body.Close`); test added |
+
+Next parts of the MCP batch: the stateless protocol 2026-07-28 (`981a5ee96`, hooks `57310f8ce`),
+then content, naming and config (`76c040a2a`, `1acc72acd`, `356798725`, `3775f0fa2`, `cce88ce41`,
+`502cda253`, `9171697c0`, `9e870f6f0`).
+
+n/a for the whole batch: OAuth (`bb266bf35`, `797e122cb`, `63ea042ce`, `22444492a`, `05ef087bc`,
+`268d21d13`, `39e6cd7da`, `908aa7b74`; the engine's MCP has no OAuth), the CLI and UI of
+`extensions/mcp` (`9b9cb30ae`, `4d72d05bc`, `be15fe3c1`, `3bae85274`; E1), licenses
+(`136a7b2d7`), README (`6536f8012`), a test-only change (`3345c2925`). Codemode-related
+(`4d1a0f0fa`, `3b308631d`, `d3a56cf94`, `c97567e53`) goes with the codemode batch.
+
+Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `mcp` and
+`coding/mcpext` (WinLibs); the `mcp` tests built for linux and run under WSL; `GOOS=linux go
+build ./...`, `GOOS=windows go vet ./...`.
