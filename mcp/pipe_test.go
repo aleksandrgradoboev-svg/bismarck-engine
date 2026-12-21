@@ -373,3 +373,51 @@ func TestPipeTransportRunsARealProgram(t *testing.T) {
 		t.Fatalf("state = %s", c.State())
 	}
 }
+
+// halvesPipe writes each message in two halves with a pause between, as a
+// pipe over a channel that splits its writes may.
+type halvesPipe struct {
+	fakePipe
+	out strings.Builder
+}
+
+func (p *halvesPipe) Write(data []byte) error {
+	half := len(data) / 2
+	p.mu.Lock()
+	p.out.Write(data[:half])
+	p.mu.Unlock()
+	time.Sleep(time.Millisecond)
+	p.mu.Lock()
+	p.out.Write(data[half:])
+	p.mu.Unlock()
+	return nil
+}
+
+func TestPipeTransportDoesNotInterleaveConcurrentSends(t *testing.T) {
+	pipe := &halvesPipe{fakePipe: fakePipe{exited: make(chan error, 1)}}
+	transport := NewPipeTransport(PipeTransportOptions{Open: func(context.Context, PipeHandlers) (Pipe, error) { return pipe, nil }})
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = transport.Send(context.Background(), Message{JSONRPC: "2.0", ID: NumberID(int64(i)), Method: "ping"})
+		}()
+	}
+	wg.Wait()
+	pipe.mu.Lock()
+	out := pipe.out.String()
+	pipe.mu.Unlock()
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 20 {
+		t.Fatalf("%d lines", len(lines))
+	}
+	for _, line := range lines {
+		if _, err := ParseMessage([]byte(line)); err != nil {
+			t.Fatalf("interleaved line %q: %v", line, err)
+		}
+	}
+}

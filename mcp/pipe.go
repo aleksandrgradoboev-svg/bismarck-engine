@@ -51,6 +51,7 @@ type PipeTransport struct {
 
 	mu      sync.Mutex
 	pipe    Pipe
+	writeMu sync.Mutex
 	started bool
 	closed  bool
 	// ended is closed once the program has ended and the transport has
@@ -135,6 +136,11 @@ func (t *PipeTransport) Send(_ context.Context, msg Message) error {
 	if err != nil {
 		return err
 	}
+	// One message is one Write, and Writes do not overlap: a Pipe need not
+	// be safe for concurrent use, and the client sends from several
+	// goroutines.
+	t.writeMu.Lock()
+	defer t.writeMu.Unlock()
 	return pipe.Write(append(payload, '\n'))
 }
 
