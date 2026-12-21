@@ -1071,10 +1071,15 @@ func buildOpenAIParams(model *ai.Model, req ai.TranscriptContext, opts *OpenAIOp
 	// Prompt caching (OpenAI native, and long-retention compatible providers).
 	// pi (openai-completions.ts:510-515): prompt_cache_key needs a sessionId,
 	// but prompt_cache_retention is sent independently of any sessionId.
+	// compat.promptCacheKeyMode (pi 0f4d5e960): "enabled" sends the key
+	// whenever caching is active, for compatible proxies; "disabled" never;
+	// "auto" keeps the rule from before, api.openai.com or long retention.
 	retention := resolveCacheRetention(opts.CacheRetention, opts.Env)
-	if opts.SessionID != "" &&
-		((strings.Contains(model.BaseURL, "api.openai.com") && retention != ai.CacheNone) ||
-			(retention == ai.CacheLong && compat.SupportsLongCacheRetention)) {
+	supportsPromptCacheKey := compat.PromptCacheKeyMode == "enabled" ||
+		(compat.PromptCacheKeyMode == "auto" &&
+			(strings.Contains(model.BaseURL, "api.openai.com") ||
+				(retention == ai.CacheLong && compat.SupportsLongCacheRetention)))
+	if opts.SessionID != "" && retention != ai.CacheNone && supportsPromptCacheKey {
 		params["prompt_cache_key"] = clampPromptCacheKey(opts.SessionID)
 	}
 	if retention == ai.CacheLong && compat.SupportsLongCacheRetention {

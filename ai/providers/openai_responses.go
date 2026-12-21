@@ -79,6 +79,10 @@ type responsesCompat struct {
 	// `prompt_cache_options.ttl: "30m"` on GPT-5.6+ and
 	// `prompt_cache_retention: "24h"` on earlier models. Default: true.
 	SupportsLongCacheRetention bool
+	// PromptCacheKeyMode controls prompt_cache_key: "auto" and "enabled" send
+	// it whenever caching is active; "disabled" never, for compatible proxies
+	// that reject it. Default: "auto" (pi 0f4d5e960, #9442).
+	PromptCacheKeyMode string
 	// SupportsStrictMode reports whether the provider supports strict
 	// JSON-schema function tools. Default: false; the generated OpenAI models
 	// enable it explicitly.
@@ -135,6 +139,7 @@ func getResponsesCompat(model *ai.Model) responsesCompat {
 		SupportsDeveloperRole:      true,
 		SessionAffinityFormat:      detectResponsesSessionAffinityFormat(model),
 		SupportsLongCacheRetention: true,
+		PromptCacheKeyMode:         "auto",
 		SupportsToolSearch:         false,
 		SupportsMaxOutputTokens:    true,
 	}
@@ -145,6 +150,7 @@ func getResponsesCompat(model *ai.Model) responsesCompat {
 	applyCompat(o, "supportsMidConvoSystemMessages", &c.SupportsMidConvoSystemMessages)
 	applyCompat(o, "sessionAffinityFormat", &c.SessionAffinityFormat)
 	applyCompat(o, "supportsLongCacheRetention", &c.SupportsLongCacheRetention)
+	applyCompat(o, "promptCacheKeyMode", &c.PromptCacheKeyMode)
 	applyCompat(o, "supportsStrictMode", &c.SupportsStrictMode)
 	applyCompat(o, "supportsOpenAIGrammarTools", &c.SupportsOpenAIGrammarTools)
 	applyCompat(o, "supportsAdditionalTools", &c.SupportsAdditionalTools)
@@ -1087,7 +1093,7 @@ func buildResponsesParams(model *ai.Model, req ai.TranscriptContext, opts *OpenA
 	omitUnsupported := isChatGPTSignIn(model, opts.APIKey)
 	// Prompt caching: route same-session requests to a stable cache key so OpenAI
 	// can reuse the cached system-prompt + tool prefix (latency/cost win).
-	if retention != ai.CacheNone && opts.SessionID != "" {
+	if retention != ai.CacheNone && compat.PromptCacheKeyMode != "disabled" && opts.SessionID != "" {
 		params["prompt_cache_key"] = clampPromptCacheKey(opts.SessionID)
 	}
 	// pi getPromptCacheRetention (openai-responses.ts) sets prompt_cache_retention

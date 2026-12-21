@@ -61,8 +61,13 @@ type openAICompletionsCompat struct {
 	// introduce additional tools mid-conversation, as Kimi's tool-bearing
 	// system messages. Requires SupportsMidConvoSystemMessages. Default: false;
 	// the generated model catalog enables it for capable models (pi 9e05370b2).
-	SupportsMidConvoToolAdditions               bool
-	SupportsLongCacheRetention                  bool
+	SupportsMidConvoToolAdditions bool
+	SupportsLongCacheRetention    bool
+	// PromptCacheKeyMode controls prompt_cache_key: "auto" sends it to
+	// api.openai.com, or with long retention when SupportsLongCacheRetention;
+	// "enabled" whenever caching is active, for compatible proxies;
+	// "disabled" never. Default: "auto" (pi 0f4d5e960, #9442).
+	PromptCacheKeyMode                          string
 	RequiresReasoningContentOnAssistantMessages bool
 	RequiresToolResultName                      bool
 	// RequiresToolsWithToolHistory sends "tools": [] on a request without
@@ -204,6 +209,7 @@ func detectOpenAICompat(model *ai.Model) openAICompletionsCompat {
 		SupportsMidConvoSystemMessages:              false,
 		SupportsMidConvoToolAdditions:               false,
 		SupportsLongCacheRetention:                  !(isTogether || isCloudflareWorkersAI || isCloudflareAiGateway || isNvidia || isAntLing),
+		PromptCacheKeyMode:                          "auto",
 		RequiresReasoningContentOnAssistantMessages: isDeepSeek,
 		RequiresToolResultName:                      false,
 		RequiresToolsWithToolHistory:                false,
@@ -240,6 +246,7 @@ func getOpenAICompat(model *ai.Model) openAICompletionsCompat {
 	applyCompat(o, "supportsMidConvoSystemMessages", &c.SupportsMidConvoSystemMessages)
 	applyCompat(o, "supportsMidConvoToolAdditions", &c.SupportsMidConvoToolAdditions)
 	applyCompat(o, "supportsLongCacheRetention", &c.SupportsLongCacheRetention)
+	applyCompat(o, "promptCacheKeyMode", &c.PromptCacheKeyMode)
 	applyCompat(o, "requiresReasoningContentOnAssistantMessages", &c.RequiresReasoningContentOnAssistantMessages)
 	applyCompat(o, "requiresToolResultName", &c.RequiresToolResultName)
 	applyCompat(o, "requiresToolsWithToolHistory", &c.RequiresToolsWithToolHistory)
