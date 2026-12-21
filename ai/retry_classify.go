@@ -27,9 +27,11 @@ import (
 //     which "." matches in both.
 //
 // Beyond literals, "." and "?", the alternatives use a few more constructs
-// (pi 0fbdbd3f, 6e491cfa), each translated by translateProviderErrorAlternative:
-// "(?:...)" groups with "|" inside, "\S" and "+", and the lookarounds
-// "(?<![a-z0-9])" and "(?![a-z0-9])", which RE2 lacks.
+// (pi 0fbdbd3f, 6e491cfa, and after c3d8ce44 c719d5b0, 84975815, 4699b5b2,
+// a00a5048, e456b5e5), each translated by translateProviderErrorAlternative:
+// "(?:...)" groups with "|" inside, "\S", "\s", "+", "*" and the lazy "*?",
+// "^" opening an alternative, and the lookarounds of jsLookbehinds and
+// jsLookaheads at its edges, which RE2 lacks.
 type providerErrorPattern struct {
 	source string // RegExp.prototype.source: the alternatives joined with "|"
 	re     *regexp.Regexp
@@ -51,18 +53,31 @@ const (
 	jsNonSpace = `[^` + jsSpaceChars + `]`
 )
 
+// jsDotRun is "." of a JavaScript RegExp without the "u" flag under "*" or
+// "+": a run of code units other than line terminators, which spans an astral
+// character's two code units where a single "." cannot (pi e456b5e5's
+// "reached (?:your monthly|today's) .*?(?:allowance|limit)").
+const jsDotRun = `[^\n\r\x{2028}\x{2029}]`
+
 // The lookarounds the alternatives use, and their RE2 stand-ins. A stand-in
 // consumes the character the lookaround only looks at, so it tests the same
 // only at the edge of an alternative, where nothing else of the alternative
 // claims that character; RegExp.prototype.test asks nothing more than whether
 // some match exists. "[a-z0-9]" under "i" is [A-Za-z0-9], which the
 // lowercased input reduces to [a-z0-9]; no non-ASCII character folds into it
-// without the "u" flag.
-const (
-	jsNotAfterAlnum   = `(?<![a-z0-9])`
-	jsNotBeforeAlnum  = `(?![a-z0-9])`
-	re2NotAfterAlnum  = `(?:^|[^a-z0-9])`
-	re2NotBeforeAlnum = `(?:[^a-z0-9]|$)`
+// without the "u" flag. A lookaround looks at one code unit, an RE2 class at
+// one code point: an astral character is neither in nor out of these ASCII
+// classes differently in the two.
+var (
+	jsLookbehinds = map[string]string{
+		`(?<![a-z0-9])`:  `(?:^|[^a-z0-9])`,  // status codes (pi 6e491cfa)
+		`(?<![a-z0-9_])`: `(?:^|[^a-z0-9_])`, // Node socket error codes (pi 4699b5b2)
+	}
+	jsLookaheads = map[string]string{
+		`(?![a-z0-9])`:  `(?:[^a-z0-9]|$)`,
+		`(?![a-z0-9_])`: `(?:[^a-z0-9_]|$)`,
+		`(?![0-9])`:     `(?:[^0-9]|$)`, // Zhipu's code 1308 (pi c719d5b0)
+	}
 )
 
 func buildProviderErrorPattern(patterns []string) providerErrorPattern {
@@ -90,14 +105,25 @@ func translateProviderErrorAlternative(pattern string) string {
 	}
 	var out strings.Builder
 	rest := pattern
-	if strings.HasPrefix(rest, jsNotAfterAlnum) {
-		out.WriteString(re2NotAfterAlnum)
-		rest = rest[len(jsNotAfterAlnum):]
+	if strings.HasPrefix(rest, "^") {
+		// No "m" flag: "^" is the start of the input in both.
+		out.WriteString("^")
+		rest = rest[1:]
+	}
+	for js, re2 := range jsLookbehinds {
+		if strings.HasPrefix(rest, js) {
+			out.WriteString(re2)
+			rest = rest[len(js):]
+			break
+		}
 	}
 	suffix := ""
-	if strings.HasSuffix(rest, jsNotBeforeAlnum) {
-		suffix = re2NotBeforeAlnum
-		rest = rest[:len(rest)-len(jsNotBeforeAlnum)]
+	for js, re2 := range jsLookaheads {
+		if strings.HasSuffix(rest, js) {
+			suffix = re2
+			rest = rest[:len(rest)-len(js)]
+			break
+		}
 	}
 	depth := 0
 	for rest != "" {
@@ -113,8 +139,12 @@ func translateProviderErrorAlternative(pattern string) string {
 			out.WriteString(jsNonSpace)
 			rest = rest[2:]
 			continue
-		case strings.HasPrefix(rest, jsNotAfterAlnum), strings.HasPrefix(rest, jsNotBeforeAlnum):
-			unsupported("a lookaround away from the edge of the alternative")
+		case strings.HasPrefix(rest, `\s`):
+			out.WriteString(jsSpace)
+			rest = rest[2:]
+			continue
+		case strings.HasPrefix(rest, "(?<!"), strings.HasPrefix(rest, "(?!"), strings.HasPrefix(rest, "(?="), strings.HasPrefix(rest, "(?<="):
+			unsupported("a lookaround away from the edge of the alternative, or one it was not taught")
 		}
 		c := rest[0]
 		rest = rest[1:]
@@ -131,20 +161,26 @@ func translateProviderErrorAlternative(pattern string) string {
 				unsupported(`"|" outside a group`)
 			}
 			out.WriteByte(c)
-		case '?', '+':
+		case '?', '+', '*':
+			// "*?" is lazy in both; a lazy quantifier changes what a match
+			// spans, never whether one exists.
 			out.WriteByte(c)
 		case '.':
 			// jsDot is JavaScript's "." only between ASCII literals: next to
 			// \S or a non-ASCII character, a code unit and a code point part.
-			before := pattern[:len(pattern)-len(rest)-1]
-			after := strings.TrimPrefix(rest, "?")
-			if strings.HasSuffix(before, `\S`) || strings.HasSuffix(before, `\S+`) ||
+			before := strings.TrimRight(pattern[:len(pattern)-len(rest)-1], "?*+")
+			after := strings.TrimLeft(rest, "?*+")
+			if strings.HasSuffix(before, `\S`) || strings.HasSuffix(before, `\s`) ||
 				(before != "" && before[len(before)-1] >= 0x80) ||
 				strings.HasPrefix(after, `\`) || (after != "" && after[0] >= 0x80) {
 				unsupported(`"." beside something other than an ASCII literal`)
 			}
-			out.WriteString(jsDot)
-		case '\\', '^', '$', '*', '(', '[', ']', '{', '}':
+			if strings.HasPrefix(rest, "*") || strings.HasPrefix(rest, "+") {
+				out.WriteString(jsDotRun)
+			} else {
+				out.WriteString(jsDot)
+			}
+		case '\\', '^', '$', '(', '[', ']', '{', '}':
 			unsupported(fmt.Sprintf("RegExp syntax %q", c))
 		default:
 			// Byte by byte: UTF-8 sequences pass through untouched.
@@ -210,6 +246,20 @@ var nonRetryableProviderLimitErrorPattern = buildProviderErrorPattern([]string{
 	// Sign in with ChatGPT on a ChatGPT Business plan: a usage limit set by the
 	// workspace admin. Only the admin can raise it (upstream cedefc53).
 	"subscription_sharing_workplace_individual_usage_limit_exceeded",
+
+	// Zhipu/Z.ai (open.bigmodel.cn) error code 1308: the plan's usage limit is
+	// reached, sent as HTTP 429. It resets after hours, not seconds (#11537,
+	// upstream c719d5b0).
+	`"code"\s*:\s*"?1308(?![0-9])`,
+
+	// Google AI Ultra plan: the monthly allowance shared by all plan models, and
+	// a model the plan does not include (a 429 with a limit of zero). The first
+	// is Google's own allowance text; the others are hints pi's Google
+	// Interactions adapter adds to Google's text (upstream e456b5e5). Kept for
+	// parity with pi's classifier.
+	"reached (?:your monthly|today's) .*?(?:allowance|limit)",
+	"Monthly Google AI Ultra allowance reached",
+	"is not available on the Google AI Ultra plan",
 })
 
 // retryableProviderErrorPattern matches provider/transport error text that
@@ -223,14 +273,27 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	// message, not an account limit.
 	"currently experiencing high demand",
 	"model is at capacity", // upstream 3874b3e9
+	// A request that waited too long in the provider's queue, e.g. "waited 73.4s
+	// in queue, reaching this model's admission ceiling of 60s" (upstream a00a5048).
+	"admission ceiling",
 	"rate.?limit",
 	"too many requests",
+	// Bedrock's ThrottlingException prefix (#12573, upstream 84975815).
+	"^throttling error:",
+	// OpenAI 429 `slow_down` and Alibaba Qwen throttle wording (#12240, #2952,
+	// upstream 0888fd79).
+	"rate increased too quickly",
 	// 520 is Cloudflare's unknown-error status (#9627), 524 its origin timeout
-	// (#6239). Status codes must not be part of a longer word or number, e.g. a
-	// request id or byte count (#11057, upstream 6e491cfa).
-	"(?<![a-z0-9])(?:429|500|502|503|504|520|524)(?![a-z0-9])",
+	// (#6239), 525 its failed TLS handshake with the origin, usually while it
+	// restarts (upstream fb62c069). Status codes must not be part of a longer
+	// word or number, e.g. a request id or byte count (#11057, upstream 6e491cfa).
+	"(?<![a-z0-9])(?:429|500|502|503|504|520|524|525)(?![a-z0-9])",
 	// Also matches "The service is temporarily unavailable" (#10965, upstream 550f1f3e).
 	"service.?(?:is.?)?(?:temporarily.?)?unavailable",
+	// Gateway wording such as "The provider is temporarily unavailable. Retry
+	// shortly." (#12227, upstream 25190b72). "temporarily" is required: a plain
+	// "provider unavailable" is often a lasting routing error.
+	"provider.?(?:is.?)?temporarily.?unavailable",
 	"server.?error",
 	"internal.?error",
 
@@ -238,6 +301,10 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	// "Provider returned error" responses (#2264) and gateway wording such as
 	// "The upstream provider returned an error" (#10842, upstream 7bd01fb9).
 	"provider.?returned.?(?:an.?)?error",
+	// Anthropic's internal error, sent as HTTP 500 before streaming and as an
+	// event without a status once the stream has started; gateways copying
+	// Anthropic's format use it for their own upstream failures (upstream a00a5048).
+	`"type"\s*:\s*"api_error"`,
 	"exceeded request buffer limit while retrying upstream",
 	// Gateway failure relaying the upstream response stream, sent as an OpenAI
 	// Responses `response.failed` event without an error code (#10920,
@@ -249,6 +316,8 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	"upstream_stream_read_error",
 	"stream was interrupted",
 	"http/?2 stream failed",
+	// e.g. "upstream_error: upstream SSE stream failed" (#12605, upstream e67240c1).
+	"upstream.?sse.?stream.?failed",
 
 	// Network, proxy, and fetch transport failures. This includes OpenAI Codex
 	// raw-fetch failures such as "upstream connect", "connection refused", and
@@ -257,6 +326,8 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	"connection.?error",
 	"connection.?refused",
 	"connection.?lost",
+	// A gateway's mid-stream drop, e.g. "Connection closed." (#12064, upstream 9b88b94e).
+	"connection.?closed",
 	"other side closed",
 	"fetch failed",
 	// node-fetch system errors, e.g. the Google ADC OAuth token refresh used by
@@ -264,6 +335,12 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	"request to \\S+ failed, reason:",
 	// DNS resolution failures surface as node/libuv transport errors (#6904).
 	"getaddrinfo",
+	// Bare socket error codes, e.g. "read ECONNRESET", "write EPIPE", or
+	// "connect ETIMEDOUT 1.2.3.4:443" when a transport reports only the code
+	// (#12128, upstream 4699b5b2). The codes must not be part of a longer
+	// identifier.
+	"(?<![a-z0-9_])(?:ECONNRESET|ECONNABORTED|ECONNREFUSED|ETIMEDOUT|EPIPE)(?![a-z0-9_])",
+	"connection reset by peer",
 	"ENOTFOUND",
 	"EAI_AGAIN",
 	"upstream.?connect",
@@ -277,6 +354,10 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	// WebSocket transports can report close/error text instead of HTTP/fetch text.
 	"websocket.?closed",
 	"websocket.?error",
+	// Codex's 60-minute WebSocket lifetime limit, as code
+	// `websocket_connection_limit_reached` or as text; a retry opens a fresh
+	// connection (#12124, upstream bb1a2b35). Kept for parity with pi's classifier.
+	"websocket.?connection.?limit.?reached",
 
 	// Premature stream endings from SDKs and transports. Anthropic can throw
 	// "stream ended without ..." and "Anthropic stream ended before message_stop"
@@ -285,10 +366,33 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	"stream ended before message_stop",
 	"stream ended before a terminal response event",
 	"http2 request did not get a response",
+	// An OpenAI-compatible stream that ended with `finish_reason: "error"`, which
+	// OpenRouter sends when its provider fails mid-stream (upstream 4f3d2be9; the
+	// text is the Completions adapter's, see mapCompletionsStopReason).
+	"provider finish_reason: error",
+	// Mistral's `finish_reason: "error"` for a transient server failure (#10487).
+	"provider stopped with: error",
+	// Gemini's transient MALFORMED_RESPONSE stop on the native Google adapters
+	// (#12622, upstream db5ee1b1).
+	"provider stopped with: malformed_response",
+	// OpenRouter: "Provider returned an empty response", and its wrapper for a
+	// provider that gave up (upstream a00a5048).
+	"returned an empty response",
+	"stopped before completing the response",
 	// Codex CLI mid-stream disconnect, relayed by proxies that wrap the Codex
 	// CLI, e.g. "stream disconnected before completion: stream closed before
 	// response.completed" (#11057, upstream 29057ece).
 	"stream disconnected before completion",
+	// A gateway relaying a dropped upstream Anthropic stream, e.g. "Claude Code's
+	// stream from Anthropic was cut short after the reply had begun" (#11879,
+	// upstream 56634404).
+	"cut short after the reply had begun",
+	// Gateway mid-stream failures relayed as SSE `event: error` frames without a
+	// status code, e.g. "The provider ended the response before it was
+	// complete." (#12227, upstream 25190b72).
+	"ended the response before it was complete",
+	"connection to the provider was reset",
+	"reported a failure while generating the response",
 	// Node ERR_HTTP2_STREAM_CANCEL: the HTTP/2 session died before the request was
 	// sent, e.g. after the Bedrock SDK's 5-minute session timeout (#10379,
 	// upstream 5b6c792b). Kept for parity with pi's classifier.
@@ -303,6 +407,8 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	"you can retry your request",
 	"try your request again",
 	"please retry your request",
+	// "Unable to process request. Repeat the request later." (upstream a00a5048)
+	"repeat the request later",
 
 	// gRPC based providers (e.g. NVIDIA NIM) surface transient throttles as a
 	// ResourceExhausted status (#6449).

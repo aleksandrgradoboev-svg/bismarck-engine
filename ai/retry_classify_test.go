@@ -8,7 +8,7 @@ import (
 
 // retryClassifyCaptureFile is written by testdata/retry-classify/capture.mts,
 // which runs upstream's own packages/ai/src/utils/retry.ts under node.
-const retryClassifyCaptureFile = "testdata/retry-classify/classify-59ca40cf.json"
+const retryClassifyCaptureFile = "testdata/retry-classify/classify-bd6ea5c9.json"
 
 type capturedPattern struct {
 	Source string `json:"source"`
@@ -263,20 +263,23 @@ func TestIsRetryableAssistantError(t *testing.T) {
 // of the pattern, not compile to RE2 that matches differently. Beyond pi.
 func TestTranslateProviderErrorAlternativeRefusesUntaughtSyntax(t *testing.T) {
 	for _, pattern := range []string{
-		`a|b`,                    // "|" outside a group
-		`(a)`,                    // capturing group
-		`(?:a`,                   // unclosed group
-		`a)`,                     // unbalanced ")"
-		`\s`,                     // escape other than \S
-		`\d+`,                    // escape other than \S
-		`[ab]`,                   // class
-		`^a`, `a$`, `a*`, `a{2}`, // anchors and other quantifiers
-		`x(?<![a-z0-9])429`,        // lookbehind away from the start
-		`429(?![a-z0-9])x`,         // lookahead away from the end
-		`(?<![a-z])429`,            // a lookaround it was not taught
+		`a|b`,               // "|" outside a group
+		`(a)`,               // capturing group
+		`(?:a`,              // unclosed group
+		`a)`,                // unbalanced ")"
+		`\d+`,               // escape other than \S and \s
+		`[ab]`,              // class
+		`a^b`, `a$`, `a{2}`, // "^" past the start, "$", other quantifiers
+		`x(?<![a-z0-9])429`, // lookbehind away from the start
+		`429(?![a-z0-9])x`,  // lookahead away from the end
+		`(?<![a-z])429`,     // a lookaround it was not taught
+		`429(?![a-z])`,      // a lookaround it was not taught
+		`a(?=b)`, `(?<=a)b`, // positive lookarounds
 		`a\S.b`, `a\S+.b`, `a.\Sb`, // "." beside \S
+		`a\s.b`, `a\s*.b`, `a.*\sb`, // "." beside \s
 		"a." + string(rune(0xe9)), // "." beside a non-ASCII character
 		string(rune(0xe9)) + ".?a",
+		"a.*" + string(rune(0xe9)),
 	} {
 		func() {
 			defer func() {
@@ -289,7 +292,11 @@ func TestTranslateProviderErrorAlternativeRefusesUntaughtSyntax(t *testing.T) {
 	}
 	for pattern, want := range map[string]string{
 		`Rate.?Limit`:                          "rate" + jsDot + "?limit",
-		`(?<![a-z0-9])(?:429|500)(?![a-z0-9])`: re2NotAfterAlnum + "(?:429|500)" + re2NotBeforeAlnum,
+		`(?<![a-z0-9])(?:429|500)(?![a-z0-9])`: `(?:^|[^a-z0-9])(?:429|500)(?:[^a-z0-9]|$)`,
+		`(?<![a-z0-9_])(?:EPIPE)(?![a-z0-9_])`: `(?:^|[^a-z0-9_])(?:epipe)(?:[^a-z0-9_]|$)`,
+		`"code"\s*:\s*"?1308(?![0-9])`:         `"code"` + jsSpace + `*:` + jsSpace + `*"?1308(?:[^0-9]|$)`,
+		`^Throttling error:`:                   `^throttling error:`,
+		`reached .*?(?:a|b)`:                   "reached " + jsDotRun + "*?(?:a|b)",
 		`request to \S+ failed`:                "request to " + jsNonSpace + "+ failed",
 		"caf" + string(rune(0xc9)):             "caf" + string(rune(0xc9)), // non-ASCII bytes pass through unlowered
 	} {
