@@ -368,9 +368,10 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	"http2 request did not get a response",
 	// An OpenAI-compatible stream that ended with `finish_reason: "error"`, which
 	// OpenRouter sends when its provider fails mid-stream (upstream 4f3d2be9; the
-	// text is the Completions adapter's, see mapCompletionsStopReason).
+	// text is the Completions adapter's, see mapOpenAIFinishReason).
 	"provider finish_reason: error",
-	// Mistral's `finish_reason: "error"` for a transient server failure (#10487).
+	// Mistral's `finish_reason: "error"` for a transient server failure (#10487;
+	// the engine has no Mistral adapter yet, the pattern is kept with pi's).
 	"provider stopped with: error",
 	// Gemini's transient MALFORMED_RESPONSE stop on the native Google adapters
 	// (#12622, upstream db5ee1b1).
