@@ -52,7 +52,10 @@ func TestLineReaderJoinsALargeMessageInLinearTime(t *testing.T) {
 	// 1 KiB chunks: rescanning what is buffered on every chunk would scan
 	// about 512 GB here.
 	feedLines(c.reader, []byte(line), 1024)
-	if elapsed := time.Since(started); elapsed > 5*time.Second {
+	// The race detector slows this loop several times over (6.3s on a CI
+	// runner), so only the plain run holds the bound; the rescanning mutant
+	// takes about 24s there.
+	if elapsed := time.Since(started); !raceEnabled && elapsed > 5*time.Second {
 		t.Fatalf("framing a 32 MiB message took %v", elapsed)
 	}
 	if len(c.errors) != 0 || len(c.messages) != 1 || !strings.Contains(c.messages[0], text) {
