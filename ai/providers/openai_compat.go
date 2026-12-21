@@ -71,8 +71,13 @@ type openAICompletionsCompat struct {
 	// it. Default: false, the field is omitted (pi 7a6bd5a97, #11891).
 	RequiresToolsWithToolHistory     bool
 	RequiresAssistantAfterToolResult bool
-	RequiresThinkingAsText           bool
-	ZaiToolStream                    bool
+	// RequiresNonNullAssistantContent sends "" instead of null content on
+	// replayed assistant messages with no text (tool-call-only ones), without
+	// the synthetic assistant RequiresAssistantAfterToolResult adds.
+	// Default: false (pi 14b804d80, #8063).
+	RequiresNonNullAssistantContent bool
+	RequiresThinkingAsText          bool
+	ZaiToolStream                   bool
 	// ThinkingTokenBudgetField is the top-level request field used to cap
 	// reasoning tokens from the caller's ThinkingBudgets (pi types.ts:596-606,
 	// upstream b23741269). Reasoning and the answer share max_tokens on these
@@ -203,6 +208,7 @@ func detectOpenAICompat(model *ai.Model) openAICompletionsCompat {
 		RequiresToolResultName:                      false,
 		RequiresToolsWithToolHistory:                false,
 		RequiresAssistantAfterToolResult:            false,
+		RequiresNonNullAssistantContent:             false,
 		RequiresThinkingAsText:                      false,
 		ZaiToolStream:                               false,
 		ThinkingTokenBudgetField:                    "",
@@ -238,6 +244,7 @@ func getOpenAICompat(model *ai.Model) openAICompletionsCompat {
 	applyCompat(o, "requiresToolResultName", &c.RequiresToolResultName)
 	applyCompat(o, "requiresToolsWithToolHistory", &c.RequiresToolsWithToolHistory)
 	applyCompat(o, "requiresAssistantAfterToolResult", &c.RequiresAssistantAfterToolResult)
+	applyCompat(o, "requiresNonNullAssistantContent", &c.RequiresNonNullAssistantContent)
 	applyCompat(o, "requiresThinkingAsText", &c.RequiresThinkingAsText)
 	applyCompat(o, "zaiToolStream", &c.ZaiToolStream)
 	applyCompat(o, "thinkingTokenBudgetField", &c.ThinkingTokenBudgetField)

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -1026,6 +1027,49 @@ func TestDiffRequiresAssistantAfterToolResult(t *testing.T) {
 	}
 	if !bridged {
 		t.Fatalf("expected synthetic assistant bridge after tool result before user message: %v", msgs)
+	}
+}
+
+// pi 14b804d80's openai-completions-non-null-assistant-content.test.ts: a
+// tool-call-only assistant message replays with null content by default, ""
+// with requiresNonNullAssistantContent (and no synthetic assistant), and the
+// synthetic assistant still follows the tool result when
+// requiresAssistantAfterToolResult is on as well.
+func TestDiffRequiresNonNullAssistantContent(t *testing.T) {
+	req := baseReq()
+	req.Messages = []ai.Message{
+		ai.NewUserText("Run the command", 1),
+		ai.AssistantMessage{Content: ai.ContentList{ai.ToolCall{ID: "tool-1", Name: "bash", Arguments: map[string]any{"command": "true"}}}, StopReason: ai.StopToolUse},
+		ai.ToolResultMessage{ToolCallID: "tool-1", ToolName: "bash", Content: ai.ContentList{ai.TextContent{Text: "ok"}}},
+		ai.NewUserText("Thanks", 4),
+	}
+	for _, tc := range []struct {
+		compat   string
+		roles    []string
+		contents []any
+	}{
+		{`{}`, []string{"user", "assistant", "tool", "user"}, []any{nil}},
+		{`{"requiresNonNullAssistantContent":true}`, []string{"user", "assistant", "tool", "user"}, []any{""}},
+		{`{"requiresNonNullAssistantContent":true,"requiresAssistantAfterToolResult":true}`,
+			[]string{"user", "assistant", "tool", "assistant", "user"}, []any{"", "I have processed the tool results."}},
+	} {
+		model := openAIModel(func(m *ai.Model) { m.Compat = json.RawMessage(tc.compat) })
+		body := mustBuildOpenAIParams(t, model, req, &OpenAIOptions{})
+		msgs, _ := body["messages"].([]map[string]any)
+		var roles []string
+		var contents []any
+		for _, m := range msgs {
+			if m["role"] == "system" || m["role"] == "developer" {
+				continue
+			}
+			roles = append(roles, m["role"].(string))
+			if m["role"] == "assistant" {
+				contents = append(contents, m["content"])
+			}
+		}
+		if !reflect.DeepEqual(roles, tc.roles) || !reflect.DeepEqual(contents, tc.contents) {
+			t.Errorf("compat %s: roles %v, assistant contents %#v; pi's %v, %#v", tc.compat, roles, contents, tc.roles, tc.contents)
+		}
 	}
 }
 
