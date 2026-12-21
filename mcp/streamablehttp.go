@@ -436,7 +436,7 @@ func (t *StreamableHTTPTransport) consumeResponseStream(body io.ReadCloser, requ
 	requestKey := IDKey(requestID)
 	answered := false
 	onMessage := func(msg Message) {
-		if msg.IsResponse() && IDKey(msg.ID) == requestKey {
+		if msg.IsResponse() && ownRequestKey(msg.ID) == requestKey {
 			answered = true
 		}
 	}

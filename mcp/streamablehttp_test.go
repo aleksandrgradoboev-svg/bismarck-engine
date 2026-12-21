@@ -662,3 +662,58 @@ func TestStreamableHTTPClassifiesExpiredSession(t *testing.T) {
 		t.Fatalf("err = %#v", err)
 	}
 }
+
+// pi's "matches SSE responses that echo numeric request ids as strings"
+// (c717e647d): the call resolves, no error is emitted, and the stream is not
+// resumed as unanswered.
+func TestStreamableHTTPMatchesResponsesEchoingNumericIDsAsStrings(t *testing.T) {
+	f := startHTTPServer(t, func(f *httpFixture, w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			protocolHandler(f, w, r, nil)
+			return
+		}
+		msg := readMessage(r)
+		if msg["method"] != "tools/call" {
+			protocolHandler(f, w, r, msg)
+			return
+		}
+		f.record(recordedRequest{method: "POST", message: msg})
+		w.Header().Set("Content-Type", "text/event-stream")
+		data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": fmt.Sprint(msg["id"]), "result": toolText("string id")})
+		// A retry of 1ms: a stream counted as unanswered resumes at once.
+		fmt.Fprintf(w, "id: e1\nretry: 1\ndata: %s\n\n", data)
+	})
+	c, _, err := newHTTPClient(t, StreamableHTTPTransportOptions{URL: f.url, NoGetStream: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var errs []error
+	c.OnError(func(err error) { mu.Lock(); errs = append(errs, err); mu.Unlock() })
+	res, err := c.CallTool(context.Background(), "echo", nil, &RequestOptions{Timeout: 5 * time.Second})
+	if err != nil || res.Content[0].Text != "string id" {
+		t.Fatalf("call = %+v, %v", res, err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(errs) != 0 {
+		t.Fatalf("errors %v", errs)
+	}
+	for _, r := range f.all() {
+		if r.method == "GET" {
+			t.Fatalf("resumed with GET: %+v", r)
+		}
+	}
+}
+
+func TestOwnRequestKeyMapsOnlyCanonicalDecimalStrings(t *testing.T) {
+	for id, want := range map[string]string{
+		`"1"`: "n:1", `"0"`: "n:0", `"42"`: "n:42", `7`: "n:7",
+		`"01"`: "s:01", `"-1"`: "s:-1", `"1.0"`: "s:1.0", `"a"`: "s:a", `" 1"`: "s: 1",
+	} {
+		if got := ownRequestKey(json.RawMessage(id)); got != want {
+			t.Errorf("ownRequestKey(%s) = %q, want %q", id, got, want)
+		}
+	}
+}
