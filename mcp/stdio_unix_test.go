@@ -7,10 +7,58 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func detachedProcAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
+
+func processAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+// pi's "kills children still holding the pipes after the server process
+// exited" (42849bb84, #11724). The port already behaved so: it waits for the
+// pipes, not the process, before it skips the kills.
+func TestStdioTransportKillsChildrenHoldingThePipesAfterTheServerExited(t *testing.T) {
+	transport := NewStdioTransport(StdioTransportOptions{
+		Command:      os.Args[0],
+		Env:          map[string]string{"MCP_TEST_SERVER": "exiting-parent"},
+		CloseTimeout: 100 * time.Millisecond,
+	})
+	var closeEvents atomic.Int32
+	transport.OnClose(func() { closeEvents.Add(1) })
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	helper := helperPID(t, transport)
+	waitFor(t, "the server to exit", transport.hasProcessExited)
+	if !processAlive(helper) {
+		t.Fatal("the helper died with the server")
+	}
+	_ = transport.Close()
+	waitFor(t, "the helper to die", func() bool { return !processAlive(helper) })
+	if n := closeEvents.Load(); n != 1 {
+		t.Errorf("close events = %d, want 1", n)
+	}
+}
+
+// pi's "kills the children of a server that exited on its own, before any
+// close" (99b4e678e).
+func TestStdioTransportKillsTheChildrenOfAServerThatExitedOnItsOwn(t *testing.T) {
+	transport := NewStdioTransport(StdioTransportOptions{
+		Command: os.Args[0],
+		Env:     map[string]string{"MCP_TEST_SERVER": "exiting-wrapper"},
+	})
+	var closed atomic.Bool
+	transport.OnClose(func() { closed.Store(true) })
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	helper := helperPID(t, transport)
+	waitFor(t, "the close event", closed.Load)
+	waitFor(t, "the helper to die", func() bool { return !processAlive(helper) })
+}
 
 // pi skips this on win32: there are no process groups to signal.
 func TestStdioTransportKillsStubbornServerAndChildren(t *testing.T) {
