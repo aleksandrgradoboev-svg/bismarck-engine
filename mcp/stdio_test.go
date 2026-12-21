@@ -5,12 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
+	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // The test binary doubles as the stdio MCP servers of pi's fixtures
@@ -27,8 +32,66 @@ func TestMain(m *testing.M) {
 	case "sleeper":
 		signal.Ignore(syscall.SIGTERM)
 		select {}
+	case "helper":
+		time.Sleep(time.Hour)
+	case "exiting-parent":
+		// pi's exiting-parent-server.mjs: a helper that inherits stdout and
+		// stderr, then the server exits while the helper keeps running.
+		startHelper(os.Stdout, os.Stderr, false)
+	case "escaping-launcher":
+		// pi's escaping-launcher-server.mjs: hands stdout and stderr to a
+		// helper outside its process group, then exits when stdin closes.
+		startHelper(os.Stdout, os.Stderr, true)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+	case "exiting-wrapper":
+		// pi's exiting-wrapper-server.mjs: a helper with pipes of its own,
+		// then the server exits while the helper keeps running.
+		startHelper(nil, nil, false)
+		time.Sleep(50 * time.Millisecond)
 	}
 	os.Exit(0)
+}
+
+// startHelper starts the test binary as a long-running helper with the given
+// stdout and stderr (nil: the null device), detached from the server's
+// process group when detach is set, and reports its pid on stderr.
+func startHelper(stdout, stderr *os.File, detach bool) {
+	helper := exec.Command(os.Args[0])
+	helper.Env = append(os.Environ(), "MCP_TEST_SERVER=helper")
+	if stdout != nil {
+		helper.Stdout = stdout
+	}
+	if stderr != nil {
+		helper.Stderr = stderr
+	}
+	if detach {
+		helper.SysProcAttr = detachedProcAttr()
+	}
+	if err := helper.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "helper failed:", err)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "helper %d\n", helper.Process.Pid)
+}
+
+// helperPID waits for the pid a fixture reports on stderr.
+func helperPID(t *testing.T, transport *StdioTransport) int {
+	t.Helper()
+	re := regexp.MustCompile(`helper (\d+)`)
+	var pid int
+	waitFor(t, "helper pid", func() bool {
+		if m := re.FindStringSubmatch(transport.Stderr()); m != nil {
+			pid, _ = strconv.Atoi(m[1])
+			return true
+		}
+		return false
+	})
+	t.Cleanup(func() {
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
+		}
+	})
+	return pid
 }
 
 func writeResult(w *bufio.Writer, id json.RawMessage, result any) {
@@ -98,6 +161,52 @@ func runStubbornServer() {
 		}
 	}
 	select {}
+}
+
+// pi's "finishes closing at the deadline when an unreachable helper keeps the
+// pipes open" (11fa0516c, #12749): the helper is outside every kill's reach
+// (another process group; on Windows, the server already exited), and Close
+// ends at the deadline instead of waiting for the pipes forever.
+func TestStdioTransportFinishesClosingAtTheDeadline(t *testing.T) {
+	if !useProcessGroups && raceEnabled {
+		// On Windows the helper is out of reach only once the launcher has
+		// exited. A race-built launcher takes about 600ms to exit after
+		// stdin closes, longer than any grace (at most 500ms), so taskkill /T
+		// reaches the helper through it, as it should.
+		t.Skip("Windows -race: the launcher outlives the stdin grace")
+	}
+	transport := NewStdioTransport(StdioTransportOptions{
+		Command: os.Args[0],
+		Env:     map[string]string{"MCP_TEST_SERVER": "escaping-launcher"},
+		// pi's test takes 100ms. On Windows the helper is out of reach only
+		// once the launcher has exited, which a slow (-race) launcher may not
+		// have done within a grace that short.
+		CloseTimeout: 400 * time.Millisecond,
+	})
+	var closeEvents atomic.Int32
+	transport.OnClose(func() { closeEvents.Add(1) })
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	helper := helperPID(t, transport)
+	started := time.Now()
+	done := make(chan struct{})
+	go func() { _ = transport.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close still pending after 3s")
+	}
+	// The deadline: the stdin grace (capped at CloseTimeout) plus CloseTimeout.
+	if elapsed := time.Since(started); elapsed < 200*time.Millisecond {
+		t.Errorf("Close returned after %v, before the deadline", elapsed)
+	}
+	if n := closeEvents.Load(); n != 1 {
+		t.Errorf("close events = %d, want 1", n)
+	}
+	if !processAlive(helper) {
+		t.Error("the helper is gone; it is out of every kill's reach and must still run")
+	}
 }
 
 func TestStdioTransportConnectsAndCapturesStderr(t *testing.T) {

@@ -662,3 +662,313 @@ func TestStreamableHTTPClassifiesExpiredSession(t *testing.T) {
 		t.Fatalf("err = %#v", err)
 	}
 }
+
+// pi's "matches SSE responses that echo numeric request ids as strings"
+// (c717e647d): the call resolves, no error is emitted, and the stream is not
+// resumed as unanswered.
+func TestStreamableHTTPMatchesResponsesEchoingNumericIDsAsStrings(t *testing.T) {
+	f := startHTTPServer(t, func(f *httpFixture, w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			protocolHandler(f, w, r, nil)
+			return
+		}
+		msg := readMessage(r)
+		if msg["method"] != "tools/call" {
+			protocolHandler(f, w, r, msg)
+			return
+		}
+		f.record(recordedRequest{method: "POST", message: msg})
+		w.Header().Set("Content-Type", "text/event-stream")
+		data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": fmt.Sprint(msg["id"]), "result": toolText("string id")})
+		// A retry of 1ms: a stream counted as unanswered resumes at once.
+		fmt.Fprintf(w, "id: e1\nretry: 1\ndata: %s\n\n", data)
+	})
+	c, _, err := newHTTPClient(t, StreamableHTTPTransportOptions{URL: f.url, NoGetStream: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var errs []error
+	c.OnError(func(err error) { mu.Lock(); errs = append(errs, err); mu.Unlock() })
+	res, err := c.CallTool(context.Background(), "echo", nil, &RequestOptions{Timeout: 5 * time.Second})
+	if err != nil || res.Content[0].Text != "string id" {
+		t.Fatalf("call = %+v, %v", res, err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(errs) != 0 {
+		t.Fatalf("errors %v", errs)
+	}
+	for _, r := range f.all() {
+		if r.method == "GET" {
+			t.Fatalf("resumed with GET: %+v", r)
+		}
+	}
+}
+
+func TestOwnRequestKeyMapsOnlyCanonicalDecimalStrings(t *testing.T) {
+	for id, want := range map[string]string{
+		`"1"`: "n:1", `"0"`: "n:0", `"42"`: "n:42", `7`: "n:7",
+		`"01"`: "s:01", `"-1"`: "s:-1", `"1.0"`: "s:1.0", `"a"`: "s:a", `" 1"`: "s: 1",
+	} {
+		if got := ownRequestKey(json.RawMessage(id)); got != want {
+			t.Errorf("ownRequestKey(%s) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+type doerFunc func(*http.Request) (*http.Response, error)
+
+func (f doerFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+// openBody serves its data, then blocks as a server keeping the response
+// open would, until it is closed.
+type openBody struct {
+	data   *strings.Reader
+	closed chan struct{}
+	once   sync.Once
+	pull   func() []byte
+}
+
+func newOpenBody(data string) *openBody {
+	return &openBody{data: strings.NewReader(data), closed: make(chan struct{})}
+}
+
+func (b *openBody) Read(p []byte) (int, error) {
+	if b.data.Len() > 0 {
+		return b.data.Read(p)
+	}
+	if b.pull != nil {
+		select {
+		case <-b.closed:
+			return 0, errors.New("read on closed body")
+		default:
+			return copy(p, b.pull()), nil
+		}
+	}
+	<-b.closed
+	return 0, errors.New("read on closed body")
+}
+
+func (b *openBody) Close() error {
+	b.once.Do(func() { close(b.closed) })
+	return nil
+}
+
+func (b *openBody) isClosed() bool {
+	select {
+	case <-b.closed:
+		return true
+	default:
+		return false
+	}
+}
+
+// sendOver sends msg through a transport whose server answers with resp.
+func sendOver(t *testing.T, opts StreamableHTTPTransportOptions, resp func() *http.Response, msg Message) ([]Message, error) {
+	t.Helper()
+	opts.URL = "http://127.0.0.1/mcp"
+	opts.NoGetStream = true
+	opts.Client = doerFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodDelete {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+		}
+		return resp(), nil
+	})
+	transport, err := NewStreamableHTTPTransport(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var messages []Message
+	transport.OnMessage(func(m Message) { mu.Lock(); messages = append(messages, m); mu.Unlock() })
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer transport.Close()
+	err = transport.Send(context.Background(), msg)
+	mu.Lock()
+	defer mu.Unlock()
+	return append([]Message(nil), messages...), err
+}
+
+func jsonResponse(status int, body io.ReadCloser) *http.Response {
+	return &http.Response{StatusCode: status, Body: body, Header: http.Header{"Content-Type": {"application/json"}}}
+}
+
+var toolsListRequest = Message{JSONRPC: "2.0", ID: NumberID(1), Method: "tools/list"}
+
+// pi's "cancels the stream when an event exceeds the limit" (f40984747): a
+// failed stream is closed, not left open with the server's connection.
+func TestStreamableHTTPClosesAStreamWhoseEventExceedsTheLimit(t *testing.T) {
+	body := newOpenBody("data: " + strings.Repeat("x", 512) + "\n\n")
+	transport, err := NewStreamableHTTPTransport(StreamableHTTPTransportOptions{URL: "http://127.0.0.1/mcp", MaxMessageBytes: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = transport.consumeSSE(body, &streamCursor{}, nil)
+	if err == nil || err.Error() != "MCP SSE event exceeds 128 bytes" {
+		t.Fatalf("err = %v", err)
+	}
+	if !body.isClosed() {
+		t.Fatal("the stream was left open")
+	}
+}
+
+// pi's "applies maxMessageBytes to JSON responses" (4a8b60bc3).
+func TestStreamableHTTPAppliesMaxMessageBytesToJSONResponses(t *testing.T) {
+	send := func(descriptionBytes int) ([]Message, error) {
+		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{
+			"tools": []any{map[string]any{"name": "echo", "description": strings.Repeat("x", descriptionBytes), "inputSchema": map[string]any{}}},
+		}})
+		return sendOver(t, StreamableHTTPTransportOptions{MaxMessageBytes: 512}, func() *http.Response {
+			return jsonResponse(200, io.NopCloser(strings.NewReader(string(body))))
+		}, toolsListRequest)
+	}
+	if messages, err := send(32); err != nil || len(messages) != 1 {
+		t.Fatalf("small reply: %d messages, %v", len(messages), err)
+	}
+	if _, err := send(2048); err == nil || err.Error() != "MCP JSON response exceeds 512 bytes" {
+		t.Fatalf("large reply: %v", err)
+	}
+}
+
+// oneByteReader returns its data one byte per read.
+type oneByteReader struct{ data []byte }
+
+func (r *oneByteReader) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	p[0] = r.data[0]
+	r.data = r.data[1:]
+	return 1, nil
+}
+
+// pi's "decodes JSON responses split inside a BOM and a multi-byte character".
+func TestStreamableHTTPDecodesJSONResponsesSplitInsideABOMAndARune(t *testing.T) {
+	body := "\uFEFF" + `{"jsonrpc":"2.0","id":1,"result":{"text":"é€"}}`
+	messages, err := sendOver(t, StreamableHTTPTransportOptions{}, func() *http.Response {
+		return jsonResponse(200, io.NopCloser(&oneByteReader{data: []byte(body)}))
+	}, toolsListRequest)
+	if err != nil || len(messages) != 1 || string(messages[0].Result) != `{"text":"é€"}` {
+		t.Fatalf("messages %+v, %v", messages, err)
+	}
+}
+
+// pi's "reads only an excerpt of HTTP error bodies and cancels the rest".
+func TestStreamableHTTPReadsOnlyAnExcerptOfErrorBodies(t *testing.T) {
+	// An endless error body: reading it whole would never finish.
+	body := newOpenBody("")
+	body.pull = func() []byte { return []byte(strings.Repeat("x", 1024)) }
+	_, err := sendOver(t, StreamableHTTPTransportOptions{}, func() *http.Response {
+		return &http.Response{StatusCode: 500, Body: body, Header: http.Header{}}
+	}, toolsListRequest)
+	var httpErr *HTTPError
+	if !errors.As(err, &httpErr) || len(httpErr.Body) != 8*1024 {
+		t.Fatalf("err = %v", err)
+	}
+	if !body.isClosed() {
+		t.Fatal("the error body was left open")
+	}
+}
+
+// chunkReader returns one chunk per read.
+type chunkReader struct{ chunks []string }
+
+func (r *chunkReader) Read(p []byte) (int, error) {
+	if len(r.chunks) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, r.chunks[0])
+	if n < len(r.chunks[0]) {
+		r.chunks[0] = r.chunks[0][n:]
+	} else {
+		r.chunks = r.chunks[1:]
+	}
+	return n, nil
+}
+
+// pi's "recognizes CR, LF, and CRLF line endings, including CRLF split across
+// chunks" (b64e6badd).
+func TestConsumeSSERecognizesCRLFAndCRLFLineEndings(t *testing.T) {
+	parse := func(chunks []string) []SSEEvent {
+		var events []SSEEvent
+		if err := ConsumeSSE(&chunkReader{chunks: chunks}, SSEOptions{OnEvent: func(e SSEEvent) { events = append(events, e) }}); err != nil {
+			t.Fatal(err)
+		}
+		return events
+	}
+	want := []SSEEvent{{ID: "1", Data: "a\nb"}, {Data: "c"}}
+	for _, sep := range []string{"\n", "\r\n", "\r"} {
+		text := strings.Join([]string{"id: 1", "data: a", "data: b", "", "data: c", "", ""}, sep)
+		if got := parse([]string{text}); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q in one chunk: %+v", sep, got)
+		}
+		// One character per chunk splits every CRLF between chunks.
+		if got := parse(strings.Split(text, "")); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q one character per chunk: %+v", sep, got)
+		}
+	}
+	if got := parse([]string{"id: 1\rdata: a\r\ndata: b\n\r", "\ndata: c\r\r"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("mixed: %+v", got)
+	}
+	// A leading byte order mark is dropped, as pi's TextDecoder drops it.
+	if got := parse([]string{"\uFEFF" + "id: 1\ndata: a\ndata: b\n\ndata: c\n\n"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("after a BOM: %+v", got)
+	}
+}
+
+// pi's "dispatches CR-terminated events while the stream stays open".
+func TestConsumeSSEDispatchesCRTerminatedEventsWhileTheStreamIsOpen(t *testing.T) {
+	body := newOpenBody("data: first\r\r")
+	defer body.Close()
+	received := make(chan SSEEvent, 1)
+	go func() { _ = ConsumeSSE(body, SSEOptions{OnEvent: func(e SSEEvent) { received <- e }}) }()
+	select {
+	case e := <-received:
+		if !reflect.DeepEqual(e, SSEEvent{Data: "first"}) {
+			t.Fatalf("event %+v", e)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no event while the stream is open")
+	}
+}
+
+// pi da7e26cc8: a 16 MiB data line in 1 KiB chunks is framed in linear time.
+func TestConsumeSSEReadsALargeLineInLinearTime(t *testing.T) {
+	data := strings.Repeat("x", 16<<20)
+	var chunks []string
+	text := "data: " + data + "\n\n"
+	for i := 0; i < len(text); i += 1024 {
+		chunks = append(chunks, text[i:min(i+1024, len(text))])
+	}
+	var got int
+	started := time.Now()
+	err := ConsumeSSE(&chunkReader{chunks: chunks}, SSEOptions{MaxEventBytes: 32 << 20, OnEvent: func(e SSEEvent) { got = len(e.Data) }})
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("a 16 MiB line took %v", elapsed)
+	}
+	if err != nil || got != len(data) {
+		t.Fatalf("got %d bytes, %v", got, err)
+	}
+}
+
+// A line that never ends is held to the limit too, so a stream cannot grow
+// without bound.
+func TestConsumeSSERejectsAnOversizedUnterminatedLine(t *testing.T) {
+	body := newOpenBody("")
+	body.pull = func() []byte { return []byte(strings.Repeat("x", 1024)) }
+	defer body.Close()
+	done := make(chan error, 1)
+	go func() { done <- ConsumeSSE(body, SSEOptions{MaxEventBytes: 4096, OnEvent: func(SSEEvent) {}}) }()
+	select {
+	case err := <-done:
+		if err == nil || err.Error() != "MCP SSE event exceeds 4096 bytes" {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("an endless line is still being read")
+	}
+}

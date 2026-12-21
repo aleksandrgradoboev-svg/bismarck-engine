@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -81,6 +82,22 @@ func IDKey(id json.RawMessage) string {
 		return "n:" + jstext.NumberToString(f)
 	}
 	return "?:" + string(trimmed)
+}
+
+var canonicalDecimal = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+
+// ownRequestKey is the IDKey of a response or progress token answering one of
+// the client's requests. Their ids are integers, and some servers echo them
+// back as strings ("1" for 1); those are mapped to the integer, as other MCP
+// clients do (pi normalizeOwnRequestId, c717e647d).
+func ownRequestKey(id json.RawMessage) string {
+	key := IDKey(id)
+	if s, ok := strings.CutPrefix(key, "s:"); ok && canonicalDecimal.MatchString(s) {
+		if f, err := strconv.ParseFloat(s, 64); err == nil {
+			return "n:" + jstext.NumberToString(f)
+		}
+	}
+	return key
 }
 
 // NumberID is a numeric JSON-RPC id.

@@ -576,7 +576,7 @@ func (c *Client) handleMessage(msg Message) {
 }
 
 func (c *Client) handleResponse(msg Message) {
-	key := IDKey(msg.ID)
+	key := ownRequestKey(msg.ID)
 	c.mu.Lock()
 	entry, ok := c.pending[key]
 	if !ok {
@@ -677,7 +677,7 @@ func (c *Client) handleProgress(params json.RawMessage) {
 		return
 	}
 	c.mu.Lock()
-	requestKey, ok := c.progress[IDKey(fields["progressToken"])]
+	requestKey, ok := c.progress[ownRequestKey(fields["progressToken"])]
 	entry := c.pending[requestKey]
 	if !ok || entry == nil {
 		c.mu.Unlock()

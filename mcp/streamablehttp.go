@@ -222,11 +222,17 @@ func (t *StreamableHTTPTransport) Send(ctx context.Context, msg Message) error {
 	switch contentType(resp) {
 	case "application/json":
 		defer resp.Body.Close()
-		data, err := io.ReadAll(resp.Body)
+		// Read through the limit, as SSE replies are (pi 4a8b60bc3): a
+		// chunked reply has no Content-Length to check first.
+		maxBytes := t.maxMessageBytes()
+		data, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
 		if err != nil {
 			return err
 		}
-		trimmed := bytes.TrimSpace(data)
+		if len(data) > maxBytes {
+			return fmt.Errorf("MCP JSON response exceeds %d bytes", maxBytes)
+		}
+		trimmed := bytes.TrimSpace(bytes.TrimPrefix(data, utf8BOM))
 		var items []json.RawMessage
 		if len(trimmed) > 0 && trimmed[0] == '[' {
 			if err := json.Unmarshal(trimmed, &items); err != nil {
@@ -436,7 +442,7 @@ func (t *StreamableHTTPTransport) consumeResponseStream(body io.ReadCloser, requ
 	requestKey := IDKey(requestID)
 	answered := false
 	onMessage := func(msg Message) {
-		if msg.IsResponse() && IDKey(msg.ID) == requestKey {
+		if msg.IsResponse() && ownRequestKey(msg.ID) == requestKey {
 			answered = true
 		}
 	}
@@ -665,6 +671,8 @@ func describeHTTPFailure(status int, body string) string {
 	return msg
 }
 
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 // SSEEvent is one server-sent event.
 type SSEEvent struct {
 	Event string
@@ -707,7 +715,6 @@ func ConsumeSSE(r io.Reader, opts SSEOptions) error {
 		eventName, eventID, dataLines, dataBytes = "", "", nil, 0
 	}
 	processLine := func(line string) error {
-		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			dispatch()
 			return nil
@@ -746,33 +753,81 @@ func ConsumeSSE(r io.Reader, opts SSEOptions) error {
 	}
 
 	reader := bufio.NewReaderSize(r, 64*1024)
+	// A leading byte order mark is not part of the stream (pi decodes with
+	// TextDecoder, which drops it).
+	if head, _ := reader.Peek(len(utf8BOM)); bytes.Equal(head, utf8BOM) {
+		_, _ = reader.Discard(len(utf8BOM))
+	}
+	// The incomplete last line. Only new bytes are scanned and the line is
+	// read once when it ends, so a large line arriving in many chunks costs
+	// time linear in its size (pi da7e26cc8).
 	var pending []byte
-	for {
-		chunk, err := reader.ReadSlice('\n')
-		pending = append(pending, chunk...)
-		if errors.Is(err, bufio.ErrBufferFull) {
-			if len(pending) > maxBytes {
-				return fmt.Errorf("MCP SSE event exceeds %d bytes", maxBytes)
+	// A line ends at CRLF, LF or a lone CR (pi b64e6badd). A CR that ends a
+	// chunk ends its line at once; an LF starting the next chunk is then the
+	// rest of a CRLF.
+	skipLeadingLF := false
+	consumeLines := func(data []byte) error {
+		if skipLeadingLF && len(data) > 0 {
+			if data[0] == '\n' {
+				data = data[1:]
 			}
-			continue
+			skipLeadingLF = false
 		}
-		if err == nil {
-			line := string(pending[:len(pending)-1])
-			pending = pending[:0]
-			if perr := processLine(line); perr != nil {
-				return perr
+		start := 0
+		for {
+			end := bytes.IndexAny(data[start:], "\r\n")
+			if end < 0 {
+				break
 			}
-			continue
-		}
-		if errors.Is(err, io.EOF) {
+			end += start
+			var line string
 			if len(pending) > 0 {
-				if perr := processLine(string(pending)); perr != nil {
-					return perr
+				pending = append(pending, data[start:end]...)
+				line = string(pending)
+				pending = pending[:0]
+			} else {
+				line = string(data[start:end])
+			}
+			if err := processLine(line); err != nil {
+				return err
+			}
+			if data[end] == '\r' {
+				if end+1 < len(data) {
+					if data[end+1] == '\n' {
+						end++
+					}
+				} else {
+					skipLeadingLF = true
 				}
 			}
-			dispatch()
-			return nil
+			start = end + 1
 		}
-		return err
+		pending = append(pending, data[start:]...)
+		if len(pending) > maxBytes {
+			return fmt.Errorf("MCP SSE event exceeds %d bytes", maxBytes)
+		}
+		return nil
+	}
+	chunk := make([]byte, 64*1024)
+	for {
+		n, err := reader.Read(chunk)
+		if n > 0 {
+			if perr := consumeLines(chunk[:n]); perr != nil {
+				return perr
+			}
+		}
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, io.EOF) {
+			return err
+		}
+		if len(pending) > 0 {
+			if perr := processLine(string(pending)); perr != nil {
+				return perr
+			}
+		}
+		dispatch()
+		return nil
 	}
 }
