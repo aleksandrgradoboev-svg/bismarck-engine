@@ -522,14 +522,14 @@ func TestDiffCloudflareAiGatewayAuthHeader(t *testing.T) {
 }
 
 func TestDiffDetectOpenRouterDeveloperRoleMatrix(t *testing.T) {
-	// pi: isOpenRouterDeveloperRoleModel => anthropic/ or openai/ prefixed models
-	// get supportsDeveloperRole=true; other OpenRouter models get false.
+	// pi b82477b7: only api.openai.com gets the developer role by default;
+	// OpenRouter's openai/ and anthropic/ models, which had it, get system.
 	cases := []struct {
 		id   string
 		want bool
 	}{
-		{"openai/gpt-5", true},
-		{"anthropic/claude-x", true},
+		{"openai/gpt-5", false},
+		{"anthropic/claude-x", false},
 		{"meta/llama", false},
 		{"google/gemini", false},
 	}
@@ -558,16 +558,23 @@ func TestDiffDetectOpenRouterDeveloperRoleMatrix(t *testing.T) {
 }
 
 func TestDiffDeveloperRoleMatrixDirectProviders(t *testing.T) {
-	// pi supportsDeveloperRole: !isNonStandard && !isOpenRouter (for non-prefixed).
+	// pi b82477b7: supportsDeveloperRole is `provider === "openai" ||
+	// baseUrl.includes("api.openai.com")` (#10741: Groq's Qwen template
+	// rejects developer); every other host sends system.
 	cases := []struct {
 		provider string
 		baseURL  string
 		want     bool
 	}{
 		{"openai", "https://api.openai.com/v1", true},
-		{"deepseek", "https://api.deepseek.com/v1", false}, // nonStandard
-		{"xai", "https://api.x.ai/v1", false},              // nonStandard
-		{"together", "https://api.together.ai/v1", false},  // nonStandard
+		{"openai", "https://proxy.example.com/v1", true},                      // the provider alone
+		{"my-proxy", "https://api.openai.com/v1", true},                       // the URL alone
+		{"groq", "https://api.groq.com/openai/v1", false},                     // #10741
+		{"my-azure", "https://my-resource.openai.azure.com/openai/v1", false}, // pi's azureHost case
+		{"custom", "http://localhost:8000/v1", false},                         // a standard host, once developer
+		{"deepseek", "https://api.deepseek.com/v1", false},                    // nonStandard
+		{"xai", "https://api.x.ai/v1", false},                                 // nonStandard
+		{"together", "https://api.together.ai/v1", false},                     // nonStandard
 	}
 	for _, tc := range cases {
 		model := openAIModel(func(m *ai.Model) {
