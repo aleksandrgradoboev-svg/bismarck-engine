@@ -16,6 +16,7 @@ import (
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
 func TestResizeDownscalesOversizedImage(t *testing.T) {
@@ -484,9 +485,9 @@ func TestDecodeNodeBase64MatchesNode(t *testing.T) {
 		{"YQ", "61"},                   // len%4==2
 	}
 	for _, c := range cases {
-		got := decodeNodeBase64(c.in)
+		got := jstext.DecodeBase64(c.in)
 		if hex.EncodeToString(got) != c.wantHex {
-			t.Errorf("decodeNodeBase64(%q) = %s, want %s", c.in, hex.EncodeToString(got), c.wantHex)
+			t.Errorf("jstext.DecodeBase64(%q) = %s, want %s", c.in, hex.EncodeToString(got), c.wantHex)
 		}
 	}
 }

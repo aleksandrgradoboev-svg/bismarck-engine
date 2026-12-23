@@ -6,6 +6,8 @@ package coding
 import (
 	"fmt"
 	"strings"
+
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
 const (
@@ -165,9 +167,8 @@ func truncateStringToBytesFromEnd(s string, maxBytes int) string {
 }
 
 // TruncateLine truncates a single line to maxChars, appending a marker.
-// maxChars counts UTF-16 code units like pi's `line.length`/`line.slice`
-// (astral characters count as 2). A slice that would split a surrogate pair
-// yields a lone high surrogate in JS, which serializes as U+FFFD.
+// maxChars counts UTF-16 code units as pi's do (astral characters count as 2);
+// a character the cut would split is left out whole.
 func TruncateLine(line string, maxChars int) (string, bool) {
 	if maxChars == 0 {
 		maxChars = GrepMaxLineLength
@@ -175,25 +176,5 @@ func TruncateLine(line string, maxChars int) (string, bool) {
 	if utf16Len(line) <= maxChars {
 		return line, false
 	}
-	var b strings.Builder
-	n := 0
-	for _, r := range line {
-		units := 1
-		if r > 0xFFFF {
-			units = 2
-		}
-		if n+units > maxChars {
-			if units == 2 && n+1 == maxChars {
-				// JS slice cuts mid-pair, leaving a lone high surrogate.
-				b.WriteRune('�')
-			}
-			break
-		}
-		b.WriteRune(r)
-		n += units
-		if n == maxChars {
-			break
-		}
-	}
-	return b.String() + "... [truncated]", true
+	return jstext.SliceHead(line, maxChars) + "... [truncated]", true
 }

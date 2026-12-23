@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
@@ -152,7 +151,8 @@ func (m *Manager) changed() {
 
 // ConfiguredDiscovery reports which discovery tools the enabled servers'
 // configured exposures need, regardless of autoEnableCodemode: codemode for
-// codemode tools, tool_search for deferred ones.
+// codemode tools and for connected servers' demoted ones (isDemoted),
+// tool_search for deferred ones.
 func (m *Manager) ConfiguredDiscovery() (codemode, toolSearch bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -161,7 +161,7 @@ func (m *Manager) ConfiguredDiscovery() (codemode, toolSearch bool) {
 			continue
 		}
 		e := configuredExposures(s.entry)
-		codemode = codemode || e[ExposureCodemode]
+		codemode = codemode || e[ExposureCodemode] || len(demotedTools(s)) > 0
 		toolSearch = toolSearch || e[ExposureDeferred]
 	}
 	return codemode, toolSearch
@@ -255,6 +255,28 @@ func hasIndirectTools(entry ServerEntry) bool {
 	return e[ExposureCodemode] || e[ExposureDeferred]
 }
 
+// isDemoted reports whether a tool configured direct has parameter names
+// providers reject. Declared, it would make every request fail, so it gets the
+// codemode exposure: callable from scripts, never declared, not even by
+// tool_search.
+func isDemoted(entry ServerEntry, tool mcp.Tool) bool {
+	return ToolExposureOf(entry.Config, tool.Name) == ExposureDirect && !mcp.IsInputSchemaDeclarable(tool.InputSchema)
+}
+
+// demotedTools are the names of the demoted tools a server offers.
+func demotedTools(s *managedServer) []string {
+	if s.conn == nil {
+		return nil
+	}
+	var names []string
+	for _, tool := range s.conn.Tools() {
+		if isDemoted(s.entry, tool) {
+			names = append(names, tool.Name)
+		}
+	}
+	return names
+}
+
 func (m *Manager) registerTools(conn *Connection) {
 	server := conn.Name()
 	m.mu.Lock()
@@ -293,7 +315,11 @@ func (m *Manager) registerTools(conn *Connection) {
 		m.toolOwners[name] = owner
 		current[name] = true
 		toolName := tool.Name
-		def, err := NewToolDefinition(server, tool, name, ToolExposureOf(entry.Config, tool.Name), namespace, timeout,
+		exposure := ToolExposureOf(entry.Config, tool.Name)
+		if isDemoted(entry, tool) {
+			exposure = ExposureCodemode
+		}
+		def, err := NewToolDefinition(server, tool, name, exposure, namespace, timeout,
 			func(context.Context) (ToolCaller, error) { return m.callerFor(server, toolName) },
 			func() bool { return m.reachesResources(server) })
 		if err != nil {
@@ -434,22 +460,13 @@ func (m *Manager) DirectTools() []agent.AgentTool {
 	return out
 }
 
-// Discovery reports which discovery tools the enabled servers' configured
-// exposures ask for: codemode for codemode tools (unless autoEnableCodemode
-// is false), tool_search for deferred ones. From the config, so the tools can
-// be activated before the servers connect.
+// Discovery is ConfiguredDiscovery with autoEnableCodemode applied: codemode
+// is not asked for when that is false. From the config, so the tools can be
+// activated before the servers connect; ask again once they have, since a
+// connected server's demoted tools need codemode too.
 func (m *Manager) Discovery() (codemode, toolSearch bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, s := range m.servers {
-		if !s.entry.Config.IsEnabled() {
-			continue
-		}
-		e := configuredExposures(s.entry)
-		codemode = codemode || e[ExposureCodemode]
-		toolSearch = toolSearch || e[ExposureDeferred]
-	}
-	return codemode && m.autoEnableCodemode, toolSearch
+	codemode, toolSearch = m.ConfiguredDiscovery()
+	return codemode && m.AutoEnableCodemode(), toolSearch
 }
 
 // AutoEnableCodemode reports the config's autoEnableCodemode (default true).
@@ -466,29 +483,41 @@ type ServerListing struct {
 	Instructions string
 }
 
-func utf16Length(s string) int { return len(utf16.Encode([]rune(s))) }
+func utf16Length(s string) int { return jstext.UTF16Len(s) }
 
 // truncateUnits cuts text to max UTF-16 code units, ending with "…", as pi's
 // truncate does.
 func truncateUnits(text string, max int) string {
-	units := utf16.Encode([]rune(text))
-	if len(units) <= max {
+	if utf16Length(text) <= max {
 		return text
 	}
 	if max <= 1 {
 		return ""
 	}
-	return jstext.TrimEnd(string(utf16.Decode(units[:max-1]))) + "…"
+	return jstext.TrimEnd(jstext.SliceHead(text, max-1)) + "…"
 }
 
-// serverSummary is the first line of the configured description, or of the
-// server instructions once connected.
+// serverSummary is one line about the server (pi mcpServerSummary): the first
+// line of the configured description, or of the server's instructions once
+// connected. Heading lines that end in ":" ("Azure MCP server usage rules:")
+// are skipped when a line follows.
 func serverSummary(s ServerListing) string {
 	text := jstext.Trim(s.Entry.Config.Description)
 	if text == "" {
-		text = s.Instructions
+		text = jstext.Trim(s.Instructions)
 	}
-	return jstext.Trim(strings.SplitN(text, "\n", 2)[0])
+	first, rest, _ := strings.Cut(text, "\n")
+	first = jstext.Trim(first)
+	for line := first; ; {
+		if line != "" && !strings.HasSuffix(line, ":") {
+			return line
+		}
+		if rest == "" {
+			return first
+		}
+		line, rest, _ = strings.Cut(rest, "\n")
+		line = jstext.Trim(line)
+	}
 }
 
 // RenderServersSection renders the mcp_servers section: every enabled server
@@ -713,8 +742,9 @@ func describeState(s *managedServer, withError bool) string {
 	return string(s.conn.State())
 }
 
-// Problems lists what needs the user: config errors, and servers that failed
-// or need a sign-in.
+// Problems lists what needs the user: config errors, servers that failed or
+// need a sign-in, and direct tools only codemode scripts can call because
+// providers reject their parameter names.
 func (m *Manager) Problems() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -725,6 +755,9 @@ func (m *Manager) Problems() []string {
 	for _, s := range m.servers {
 		if s.conn != nil && (s.conn.State() == StateNeedsAuth || s.conn.State() == StateFailed) {
 			lines = append(lines, s.entry.Name+": "+describeState(s, true))
+		}
+		if demoted := demotedTools(s); len(demoted) > 0 {
+			lines = append(lines, s.entry.Name+": "+strings.Join(demoted, ", ")+" only reachable from codemode (parameter names providers reject)")
 		}
 	}
 	return lines

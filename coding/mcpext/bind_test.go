@@ -320,3 +320,42 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// TestBindDemotedTool is pi's "reaches a direct MCP tool whose parameter names
+// providers reject from codemode, and says so": tool_search cannot load it,
+// and codemode is activated for it once its server connected.
+func TestBindDemotedTool(t *testing.T) {
+	b := bindWith(t, docsEntry(ExposureDirect), map[string]fakeServerOptions{"docs": {tools: append(slices.Clone(docsServer["docs"].tools), vectorTool())}}, nil)
+	b.sess.SetActiveTools([]string{toolsearch.ToolName})
+	b.release()
+	b.model.respond(toolCall(toolsearch.ToolName, map[string]any{"query": "vector"}),
+		toolCall(codemodetool.ToolName, map[string]any{"code": `return await tools.mcp__docs__vector({});`}))
+	if _, err := b.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if text := resultTexts(lastResult(t, b.sess, toolsearch.ToolName)); text != "No matching tools found." {
+		t.Fatalf("tool_search: %s", text)
+	}
+	if result := lastResult(t, b.sess, codemodetool.ToolName); result.IsError || !strings.Contains(resultTexts(result), `"text":"ok"`) {
+		t.Fatalf("codemode (error %v): %s", result.IsError, resultTexts(result))
+	}
+	b.model.mu.Lock()
+	first := b.model.requests[0]
+	b.model.mu.Unlock()
+	if !slices.Contains(first, codemodetool.ToolName) || !slices.Contains(first, "mcp__docs__search") {
+		t.Fatalf("first request declares %v", first)
+	}
+	if tools, _ := b.model.last(); slices.Contains(tools, "mcp__docs__vector") {
+		t.Fatalf("declared %v", tools)
+	}
+	if got := strings.Join(b.m.Problems(), "|"); !strings.Contains(got, "docs: vector only reachable from codemode") {
+		t.Fatalf("problems %q", got)
+	}
+}
+
+func TestContentBlockSchemaIsTitled(t *testing.T) {
+	data, err := json.Marshal(CreateResultSchema(nil))
+	if err != nil || !strings.Contains(string(data), `"items":{"title":"McpContent","type":"object"`) {
+		t.Fatalf("%s %v", data, err)
+	}
+}

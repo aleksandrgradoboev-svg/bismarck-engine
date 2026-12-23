@@ -14,13 +14,13 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/codemode"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding/toolsearch"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
 // The executor, ported from pi extensions/codemode/execute.ts (v1.2.0):
@@ -198,14 +198,12 @@ func (s *Store) apply(w codemode.StoreWrites) {
 	}
 }
 
-// utf16Truncate is pi's truncateText, counting UTF-16 code units as
-// JavaScript's length and slice do.
+// utf16Truncate is pi's truncateText, counting UTF-16 code units as pi does.
 func utf16Truncate(text string, maxChars int) string {
-	units := utf16.Encode([]rune(text))
-	if len(units) <= maxChars {
+	if jstext.UTF16Len(text) <= maxChars {
 		return text
 	}
-	return string(utf16.Decode(units[:maxChars-3])) + "..."
+	return jstext.SliceHead(text, maxChars-3) + "..."
 }
 
 // previewArgs is the compact JSON of a script's arguments, truncated; empty
@@ -446,7 +444,7 @@ func saveImages(items ai.ContentList) (ai.ContentList, error) {
 // truncateOutput applies the token budget: when the combined text exceeds it,
 // the text items become one item that keeps the start and end of the text,
 // and images follow it. The full text is written to a temp file. Lengths and
-// cuts count UTF-16 code units, as pi's do.
+// cuts count UTF-16 code units, as pi's do, and never split a character.
 func truncateOutput(items ai.ContentList, maxTokens int64) (ai.ContentList, string) {
 	var texts []string
 	var images ai.ContentList
@@ -458,22 +456,19 @@ func truncateOutput(items ai.ContentList, maxTokens int64) (ai.ContentList, stri
 		}
 	}
 	combined := strings.Join(texts, "\n")
-	units := utf16.Encode([]rune(combined))
+	length := int64(jstext.UTF16Len(combined))
 	budget := maxTokens * outputCharsPerToken
-	if len(texts) == 0 || int64(len(units)) <= budget {
+	if len(texts) == 0 || length <= budget {
 		return items, ""
 	}
 	headChars := budget / 2
 	tailChars := budget - headChars
-	removed := int64(len(units)) - headChars - tailChars
-	head := string(utf16.Decode(units[:headChars]))
-	tail := ""
-	if tailChars > 0 {
-		tail = string(utf16.Decode(units[int64(len(units))-tailChars:]))
-	}
+	removed := length - headChars - tailChars
+	head := jstext.SliceHead(combined, int(headChars))
+	tail := jstext.SliceTail(combined, int(tailChars))
 	ceilTokens := func(n int64) int64 { return int64(math.Ceil(float64(n) / outputCharsPerToken)) }
 	text := fmt.Sprintf("Warning: truncated output (original token count: %d)\nTotal output lines: %d\n\n%s…%d tokens truncated…%s",
-		ceilTokens(int64(len(units))), strings.Count(combined, "\n")+1, head, ceilTokens(removed), tail)
+		ceilTokens(length), strings.Count(combined, "\n")+1, head, ceilTokens(removed), tail)
 	fullPath := ""
 	if path, err := coding.WriteOutputFile("pi-codemode", ".txt", []byte(combined)); err == nil {
 		text += "\n\n[Full output: " + path + " (read with offset/limit)]"

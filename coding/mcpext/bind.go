@@ -95,7 +95,8 @@ func (b *binder) sync() {
 // ensureDiscoveryActive activates the tool the configured exposures ask for:
 // codemode for codemode tools unless autoEnableCodemode is false, tool_search
 // for deferred ones (pi ensureDiscoveryActive). From the config, so it is
-// active before the servers connect. Only a tool of that name that declares
+// active before the servers connect, and before every prompt for connected
+// servers' demoted tools. Only a tool of that name that declares
 // ReachesTools can reach MCP tools; another tool of the same name is never
 // activated. When neither can reach them, it warns once.
 func (b *binder) ensureDiscoveryActive() {
@@ -146,6 +147,8 @@ func (b *binder) beforeRun(ctx context.Context) {
 	if !b.m.WaitForStartup(ctx) {
 		b.notify("MCP servers are still connecting; their tools become available once connected.")
 	}
+	// A connected server's demoted tools need codemode.
+	b.ensureDiscoveryActive()
 	b.sess.SetPromptSection(ServersSectionName, b.m.ServersSection())
 }
 

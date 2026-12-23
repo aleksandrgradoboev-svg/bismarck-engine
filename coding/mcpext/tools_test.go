@@ -186,3 +186,80 @@ func TestTruncateMiddleAtCharacterBoundaries(t *testing.T) {
 		t.Fatalf("head %d tail %d removed %d", len(headPart), len(tailPart), removed)
 	}
 }
+
+// TestTotalLines: a final newline ends the last line (pi limitMcpContent).
+func TestTotalLines(t *testing.T) {
+	for text, want := range map[string]int{"a": 1, "a\nb": 2, "a\nb\n": 2, "\n": 1, "a\n\n": 2} {
+		if _, _, _, lines := truncateMiddle(text, 1); lines != want {
+			t.Errorf("%q: %d lines, want %d", text, lines, want)
+		}
+	}
+}
+
+// TestLinksQuotePlainly: names are quoted as they are, without Go's escapes.
+func TestLinksQuotePlainly(t *testing.T) {
+	r := ConvertResult("docs", "t", &mcp.CallToolResult{Content: block(t, `[{"type":"resource_link","uri":"file:///a","name":"C:\\docs \"new\"\u00a0"}]`)}, ConvertOptions{ReadableResources: true})
+	want := "text:[Resource file:///a \"C:\\docs \"new\"\u00a0\". Read it with read_mcp_resource (server \"docs\")]"
+	if got := contentJSON(r.Content); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestBlobs: blobs decode as Node's Buffer.from does, and text ones as UTF-8.
+func TestBlobs(t *testing.T) {
+	var saved []string
+	save := func(data []byte, extension string) (string, error) {
+		saved = append(saved, string(data)+extension)
+		return "f", nil
+	}
+	r := ConvertResult("docs", "t", &mcp.CallToolResult{Content: block(t, `[
+		{"type":"resource","resource":{"uri":"docs://data","mimeType":"application/json; charset=utf-8","blob":"eyJhIjox\nfQ"}},
+		{"type":"resource","resource":{"uri":"docs://bad","mimeType":"text/plain","blob":"Yf9i"}},
+		{"type":"resource","resource":{"uri":"docs://raw","blob":"-_8"}}]`)}, ConvertOptions{Save: save})
+	if got, want := contentJSON(r.Content), `text:{"a":1}|text:a�b|text:[Binary resource docs://raw (unknown type, 2B) saved to f]`; got != want {
+		t.Errorf("content %q", got)
+	}
+	if len(saved) != 1 || saved[0] != "\xfb\xff.bin" {
+		t.Errorf("saved %q", saved)
+	}
+}
+
+func TestExtensionOf(t *testing.T) {
+	for uri, want := range map[string]string{
+		"file:///r/report.pdf":           ".pdf",
+		"https://example.com/a.tar?x=.b": ".tar",
+		"https://example.com":            ".bin",
+		"docs://guide.txt":               ".bin",
+		"urn:docs:a.txt":                 ".txt",
+		"file:///a.p%64f":                ".bin",
+		"notes/a.txt":                    ".txt",
+		"notes/a.txt?raw=1":              ".bin",
+		"file:///a.toolongext":           ".bin",
+		"":                               ".bin",
+	} {
+		if got := extensionOf(uri); got != want {
+			t.Errorf("%q: %s, want %s", uri, got, want)
+		}
+	}
+}
+
+// TestToParameters: pi normalizeMcpInputSchema; keywords keep the server's
+// order, and added ones follow.
+func TestToParameters(t *testing.T) {
+	for schema, want := range map[string]string{
+		`{}`:                `{"type":"object","properties":{}}`,
+		``:                  `{"type":"object","properties":{}}`,
+		`[]`:                `{"type":"object","properties":{}}`,
+		`{"type":"object"}`: `{"type":"object","properties":{}}`,
+		`{"type":null}`:     `{"type":"object","properties":{}}`,
+		`{"required":["b"],"properties":{"b":{"type":"string"},"a":{}},"$defs":{"x":{}},"additionalProperties":false}`: `{"required":["b"],"properties":{"b":{"type":"string"},"a":{}},"$defs":{"x":{}},"additionalProperties":false,"type":"object"}`,
+	} {
+		s, err := toParameters(json.RawMessage(schema))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := structuredJSON(t, s); got != want {
+			t.Errorf("%s\n got %s\nwant %s", schema, got, want)
+		}
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai/providers"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
 // grayPNGBase64 builds an 8-bit grayscale PNG of the given size, base64-encoded
@@ -355,7 +356,7 @@ func TestSessionNormalizesPromptImages(t *testing.T) {
 	if gotImage.MimeType == "image/bmp" {
 		t.Fatal("BMP must be converted to an inline type before it is recorded")
 	}
-	dec, _, err := image.Decode(bytes.NewReader(decodeNodeBase64(gotImage.Data)))
+	dec, _, err := image.Decode(bytes.NewReader(jstext.DecodeBase64(gotImage.Data)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +494,7 @@ func TestReadToolUsesSessionModelProfile(t *testing.T) {
 	}
 }
 
-// TestDecodeNodeBase64StopsAtPadding pins decodeNodeBase64 to what Node's
+// TestDecodeNodeBase64StopsAtPadding pins jstext.DecodeBase64 to what Node's
 // Buffer.from(value, "base64") actually returns. Every want below was captured
 // by running Node, not reasoned: Node decodes the alphabet characters that come
 // BEFORE the first `=` and ignores everything after it. The port used to filter
@@ -529,8 +530,8 @@ func TestDecodeNodeBase64StopsAtPadding(t *testing.T) {
 		{"!!!!", []byte{}},
 	}
 	for _, c := range cases {
-		if got := decodeNodeBase64(c.in); !bytes.Equal(got, c.want) {
-			t.Errorf("decodeNodeBase64(%q) = %v, Node gives %v", c.in, got, c.want)
+		if got := jstext.DecodeBase64(c.in); !bytes.Equal(got, c.want) {
+			t.Errorf("jstext.DecodeBase64(%q) = %v, Node gives %v", c.in, got, c.want)
 		}
 	}
 }

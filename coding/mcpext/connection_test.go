@@ -577,3 +577,21 @@ func TestCwdServerHelper(t *testing.T) {
 		os.Stdout.Write(append(data, '\n'))
 	}
 }
+
+type stderrText string
+
+func (s stderrText) Stderr() string { return string(s) }
+
+// TestStderrTail: the tail is counted in UTF-16 code units and keeps whole
+// characters.
+func TestStderrTail(t *testing.T) {
+	if got := stderrTailOf(stderrText("  boom\n")); got != "boom" {
+		t.Errorf("%q", got)
+	}
+	if got := stderrTailOf(stderrText("start" + strings.Repeat("ж", stderrTailChars))); got != strings.Repeat("ж", stderrTailChars) {
+		t.Errorf("%d bytes", len(got))
+	}
+	if got := stderrTailOf(stderrText("😀" + strings.Repeat("x", stderrTailChars-1))); got != strings.Repeat("x", stderrTailChars-1) {
+		t.Errorf("starts %q", got[:4])
+	}
+}

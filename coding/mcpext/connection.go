@@ -16,6 +16,7 @@ import (
 
 	engine "github.com/aleksandrgradoboev-svg/bismarck-engine"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/mcp"
 )
 
@@ -581,10 +582,7 @@ func (c *Connection) connectOnce(protocol mcp.ProtocolMode, connectTimeout time.
 	fail := func(err error) (*mcp.Client, error) {
 		_ = client.Close()
 		if stdio != nil {
-			tail := strings.TrimSpace(stdio.Stderr())
-			if len(tail) > stderrTailChars {
-				tail = tail[len(tail)-stderrTailChars:]
-			}
+			tail := stderrTailOf(stdio)
 			c.mu.Lock()
 			c.stderrTail = tail
 			c.mu.Unlock()
@@ -648,6 +646,12 @@ func (c *Connection) connectFailed(err error) error {
 	return fmt.Errorf("MCP server %q failed to connect: %s", c.Name(), message)
 }
 
+// stderrTailOf is the end of what the server's process wrote to stderr, in
+// UTF-16 code units and whole characters, as pi cuts it.
+func stderrTailOf(stdio interface{ Stderr() string }) string {
+	return jstext.SliceTail(jstext.Trim(stdio.Stderr()), stderrTailChars)
+}
+
 // handleClientClose: the transport dropped. The next call reconnects; until
 // then the status shows why.
 func (c *Connection) handleClientClose(client *mcp.Client, stdio *mcp.StdioTransport) {
@@ -660,10 +664,7 @@ func (c *Connection) handleClientClose(client *mcp.Client, stdio *mcp.StdioTrans
 	c.state = StateDisconnected
 	c.err = "Connection closed"
 	if stdio != nil {
-		if tail := strings.TrimSpace(stdio.Stderr()); tail != "" {
-			if len(tail) > stderrTailChars {
-				tail = tail[len(tail)-stderrTailChars:]
-			}
+		if tail := stderrTailOf(stdio); tail != "" {
 			c.err += "\n" + tail
 		}
 	}

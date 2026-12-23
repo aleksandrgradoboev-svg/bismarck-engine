@@ -217,3 +217,49 @@ func TestConfigProtocol(t *testing.T) {
 	}
 	checkErrors(t, loaded.Errors, `server "legacy": protocol must be "auto" or "2026-07-28"`, `server "null": protocol must be "auto" or "2026-07-28"`)
 }
+
+// TestValidateServerConfigErrors: a field of the wrong JSON type gets its own
+// message, the shared fields are checked before pi's, and fields of the other
+// transport or in another case are ignored.
+func TestValidateServerConfigErrors(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"command":"x","args":"y"}`:                    "args must be an array of strings",
+		`{"command":"x","args":[null]}`:                 "args must be an array of strings",
+		`{"command":"x","args":null}`:                   "args must be an array of strings",
+		`{"command":"x","env":{"A":1}}`:                 "env must map names to strings",
+		`{"command":"x","cwd":1}`:                       "cwd must be a string",
+		`{"command":"x","enabled":1}`:                   "enabled must be a boolean",
+		`{"command":"x","timeout":"5"}`:                 "timeout must be a positive number of seconds",
+		`{"command":"x","exposure":5}`:                  `exposure must be one of "codemode", "deferred", "direct", "hidden"`,
+		`{"command":"x","toolExposure":[]}`:             "toolExposure must map tool names to exposures",
+		`{"command":"x","exposure":"no","enabled":1}`:   "enabled must be a boolean",
+		`{"command":"x","exposure":"no","cwd":1}`:       "cwd must be a string",
+		`{"url":"https://h","headers":[]}`:              "headers must map names to strings",
+		`{"url":"https://h","oauth":1}`:                 "oauth must be an object",
+		`{"url":"https://h","auth":"p"}`:                "auth.provider must be a provider name",
+		`{"url":"https://h","auth":{"provider":1}}`:     "auth.provider must be a provider name",
+		`{"url":"https://h","auth":{},"exposure":"no"}`: `exposure must be one of "codemode", "deferred", "direct", "hidden"`,
+		`{"url":"http://h","auth":{"provider":"p"}}`:    "auth requires an https URL, or http on localhost, 127.0.0.1, or [::1]",
+		`{"url":"ftp://h"}`:                             "url must be an http or https URL",
+		`{"url":"https://h","type":"sse","headers":[]}`: "legacy SSE transport is not supported; use the streamable HTTP URL",
+	} {
+		if _, err := ValidateServerConfig("s", json.RawMessage(raw)); err == nil || err.Error() != `server "s": `+want {
+			t.Errorf("%s\n got %v\nwant %s", raw, err, want)
+		}
+	}
+	for raw, want := range map[string]string{
+		`{"url":"https://h","args":5,"command":1,"env":[]}`:                             `{"url":"https://h"}`,
+		`{"command":"x","headers":5,"url":7,"auth":1}`:                                  `{"command":"x"}`,
+		`{"command":"x","Exposure":"bad","URL":"https://h"}`:                            `{"command":"x"}`,
+		`{"url":"http://[::1]:1/mcp","auth":{"provider":"p"},"type":"streamable-http"}`: `{"type":"streamable-http","url":"http://[::1]:1/mcp","auth":{"provider":"p"}}`,
+	} {
+		cfg, err := ValidateServerConfig("s", json.RawMessage(raw))
+		if err != nil {
+			t.Errorf("%s: %v", raw, err)
+			continue
+		}
+		if got := configJSON(t, cfg); got != want {
+			t.Errorf("%s\n got %s\nwant %s", raw, got, want)
+		}
+	}
+}

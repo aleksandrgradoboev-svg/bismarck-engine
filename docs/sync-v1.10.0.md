@@ -69,9 +69,7 @@ listed in the commit are caught.
 | `4a8b60bc3` | `maxMessageBytes` on JSON replies; error bodies read only to the excerpt | `mcp/streamablehttp.go` | JSON limit ported; BOM dropped (also at the start of an SSE stream, as TextDecoder does); the error excerpt was already bounded, test added |
 | `f40984747` | a stream failing the size limit is cancelled | — | already so (`consumeSSE` defers `body.Close`); test added |
 
-Next parts of the MCP batch: the stateless protocol (§4), then content, naming and config
-(`76c040a2a`, `1acc72acd`, `356798725`, `3775f0fa2`, `cce88ce41`, `502cda253`, `9171697c0`,
-`9e870f6f0`).
+Next parts of the MCP batch: the stateless protocol (§4), then content, naming and config (§5).
 
 n/a for the whole batch: OAuth (`bb266bf35`, `797e122cb`, `63ea042ce`, `22444492a`, `05ef087bc`,
 `268d21d13`, `39e6cd7da`, `908aa7b74`; the engine's MCP has no OAuth), the CLI and UI of
@@ -118,3 +116,44 @@ Later commits of the range that touch these files are either in §3 or in the ne
 Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `mcp` and
 `coding/mcpext` (WinLibs); both packages' tests built for linux and run under WSL; `GOOS=linux go
 build ./...`.
+
+## 5. MCP, part three: content, naming, config (2026-12-23)
+
+Files: `packages/mcp/src/{config,naming,input-schema,output-limit,model-content,result-schema}.ts`,
+`extensions/mcp/{index,tools}.ts`, `extensions/tool-search/tool.ts`, `core/tools/truncate.ts`. This
+closes the MCP batch.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `76c040a2a`, `1acc72acd` | names, input schema, output limit, config checks, model content and result schema move from the coding agent into pi-mcp | `coding/mcpext/{tools,config}.go` | the helpers stay in `coding/mcpext`, which hosts import already; compared with pi's final code and its tests, differences below |
+| `356798725` | `mcpServerSummary()` | `coding/mcpext/manager.go` | ported: instructions that start with an empty line gave no summary |
+| `3775f0fa2` | a `direct` tool whose parameter names providers reject goes to codemode; heading lines skipped in summaries; content blocks titled `McpContent` | `mcp/inputschema.go`, `coding/mcpext/{manager,bind,resultschema}.go`, `coding/toolsearch` | ported (`mcp.IsInputSchemaDeclarable`). One such tool made Anthropic reject every request. pi's notice is a line of `Manager.Problems()`. The title only matters to code mode's `api()`, which comes with the codemode batch |
+| `9e870f6f0` | truncation does not split surrogate pairs | `internal/jstext/utf16.go`, `coding/{truncate,compaction}.go`, `coding/codemodetool`, `coding/mcpext` | ported as `SliceHead`/`SliceTail`. Go had U+FFFD where pi had half a pair; summaries for compaction were right already |
+| `cce88ce41`, `502cda253` | image resources labelled in MCP results, and its revert | — | n/a for MCP. The durable `read` half stays in pi (`Read image file shots/a.png [image/png].`): durable catch-up |
+| `9171697c0` | a published JSON schema for `mcp.json` | — | n/a: it documents pi's own file at pi.dev; the validator did not change |
+
+Differences from pi found on the way and fixed:
+
+- An entry of `mcp.json` with a field of the wrong JSON type (`"args": "y"`) was refused with
+  `encoding/json`'s text instead of pi's, also when its transport does not use the field, which pi
+  ignores. A key in another case (`"Exposure"`) set the field unchecked. The checks run in pi's
+  order now: shared fields, then pi's.
+- A failed stdio server's stderr tail was cut at 2000 bytes, not characters, and could start inside
+  a character.
+- Blobs decode as Node's `Buffer.from` does (unpadded, base64url, with line breaks); they came out
+  cut or empty.
+- The extension of a saved resource comes from the URI's path: `https://example.com` gave `.com`.
+- Resource links quote names plainly; `%q` escaped quotes, backslashes and some characters.
+- A tool's input schema keeps the server's keyword order; `"type": null` becomes `object`.
+- A final newline does not count as a line in the truncation notice.
+
+**API:** `coding.TruncateLine` drops a character on the cut instead of ending in U+FFFD. `Bind`
+activates the discovery tools before every prompt, as pi does, not only when it binds: a host that
+takes codemode out of the active set of a session with codemode servers gets it back on the next
+run; `autoEnableCodemode: false` keeps it out.
+
+27 mutants of the port; the one that survived (`Discovery` without `autoEnableCodemode`) got a test.
+
+Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `mcp`,
+`coding/mcpext` and `coding/toolsearch` (WinLibs); the tests of `mcp`, `coding/mcpext` and
+`internal/jstext` built for linux and run under WSL; `GOOS=linux go vet` on the touched packages.

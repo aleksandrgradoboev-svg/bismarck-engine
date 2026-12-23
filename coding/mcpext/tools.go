@@ -1,9 +1,9 @@
 package mcpext
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -17,6 +17,7 @@ import (
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/mcp"
 )
 
@@ -91,7 +92,11 @@ func SaveToTempFile(data []byte, extension string) (string, error) {
 // boundaries.
 func truncateMiddle(content string, maxBytes int) (out string, truncated bool, totalBytes, totalLines int) {
 	totalBytes = len(content)
-	totalLines = strings.Count(content, "\n") + 1
+	// A final newline ends the last line, it does not start another.
+	totalLines = strings.Count(content, "\n")
+	if !strings.HasSuffix(content, "\n") {
+		totalLines++
+	}
 	if totalBytes <= maxBytes {
 		return content, false, totalBytes, totalLines
 	}
@@ -159,10 +164,14 @@ func llmToContent(items []mcp.LLMContent) ai.ContentList {
 	return out
 }
 
+// extensionOf is the file extension for a saved binary resource: the one the
+// path of its URI ends in, else .bin. Like the URL pathname pi reads, the path
+// keeps its percent-encoding, and is empty in https://example.com; a string
+// without a scheme is taken as a path itself.
 func extensionOf(uri string) string {
 	path := uri
-	if u, err := url.Parse(uri); err == nil && u.Path != "" {
-		path = u.Path
+	if u, err := url.Parse(uri); err == nil && u.Scheme != "" {
+		path = u.Opaque + u.EscapedPath()
 	}
 	if m := regexp.MustCompile(`\.[A-Za-z0-9]{1,8}$`).FindString(path); m != "" {
 		return m
@@ -210,7 +219,7 @@ func blockToContent(server string, block mcp.ContentBlock, opts ConvertOptions) 
 		if title == "" {
 			title = block.Name
 		}
-		text := fmt.Sprintf("[Resource %s %q", block.URI, title)
+		text := fmt.Sprintf(`[Resource %s "%s"`, block.URI, title)
 		if len(details) > 0 {
 			text += " (" + strings.Join(details, ", ") + ")"
 		}
@@ -218,15 +227,15 @@ func blockToContent(server string, block mcp.ContentBlock, opts ConvertOptions) 
 			text += ": " + block.Description
 		}
 		if opts.ReadableResources {
-			text += fmt.Sprintf(". Read it with %s (server %q)", ReadResourceTool, server)
+			text += fmt.Sprintf(`. Read it with %s (server "%s")`, ReadResourceTool, server)
 		}
 		return ai.ContentList{ai.TextContent{Text: text + "]"}}
 	}
 	if block.Type == "resource" && block.Resource != nil && block.Resource.Blob != nil && !strings.HasPrefix(block.Resource.MimeType, "image/") {
 		r := block.Resource
-		data, _ := base64.StdEncoding.DecodeString(*r.Blob)
+		data := jstext.DecodeBase64(*r.Blob)
 		if isTextMimeType(r.MimeType) {
-			return ai.ContentList{ai.TextContent{Text: string(data)}}
+			return ai.ContentList{ai.TextContent{Text: jstext.DecodeUTF8(data)}}
 		}
 		mime := r.MimeType
 		if mime == "" {
@@ -282,22 +291,39 @@ type ToolCaller interface {
 	CallTool(ctx context.Context, name string, args map[string]any, opts *mcp.RequestOptions) (*mcp.CallToolResult, error)
 }
 
-// toParameters: tool input schemas must be objects. MCP servers may omit
-// "type", and some providers reject object schemas without "properties".
+// toParameters is the tool's input schema as an object schema (pi
+// normalizeMcpInputSchema): tool parameters must be objects, MCP servers may
+// omit "type", and some providers reject object schemas without "properties".
+// Other keywords are kept, all in the server's order.
 func toParameters(schema json.RawMessage) (*ai.Schema, error) {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(schema, &fields); err != nil || fields == nil {
-		fields = map[string]json.RawMessage{}
+	keys, err := orderedKeys(schema)
+	if err != nil || json.Unmarshal(schema, &fields) != nil {
+		keys, fields = nil, map[string]json.RawMessage{}
 	}
-	if _, ok := fields["type"]; !ok {
+	if raw, ok := fields["type"]; !ok || jsonKind(raw) == "null" {
+		if !ok {
+			keys = append(keys, "type")
+		}
 		fields["type"] = json.RawMessage(`"object"`)
 	}
 	if _, ok := fields["properties"]; !ok {
+		keys = append(keys, "properties")
 		fields["properties"] = json.RawMessage(`{}`)
 	}
-	data, _ := json.Marshal(fields)
+	var data bytes.Buffer
+	data.WriteByte('{')
+	for i, key := range keys {
+		if i > 0 {
+			data.WriteByte(',')
+		}
+		writeJSONString(&data, key)
+		data.WriteByte(':')
+		data.Write(fields[key])
+	}
+	data.WriteByte('}')
 	var s ai.Schema
-	if err := json.Unmarshal(data, &s); err != nil {
+	if err := json.Unmarshal(data.Bytes(), &s); err != nil {
 		return nil, err
 	}
 	return &s, nil
