@@ -61,6 +61,10 @@ type BuildSystemPromptOptions struct {
 	// like a built-in one replaces its content in place; an empty or nil value
 	// adds nothing.
 	Sections ai.SystemSections
+	// Model is the model the prompt is sent to, rendered as the model section.
+	// A Session sets it from the model of the next request, so it follows model
+	// switches. Nil adds no section.
+	Model *SystemPromptModel
 	// Cwd is the working directory; backslashes render as forward slashes.
 	Cwd string
 	// ContextFiles are pre-loaded project context files.
@@ -75,8 +79,16 @@ type BuildSystemPromptOptions struct {
 	ExamplesPath string
 }
 
+// SystemPromptModel identifies the model a system prompt is sent to (pi
+// SystemPromptModel).
+type SystemPromptModel struct {
+	ID       string
+	Name     string
+	Provider string
+}
+
 // defaultPromptPreamble is the default prompt's untagged opening section.
-const defaultPromptPreamble = "You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files."
+const defaultPromptPreamble = "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code."
 
 // systemPromptSectionName is pi's SYSTEM_PROMPT_SECTION_NAME.
 var systemPromptSectionName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
@@ -113,6 +125,10 @@ func NormalizeBuildSystemPromptOptions(opts BuildSystemPromptOptions) BuildSyste
 			value = &content
 		}
 		out.Sections.Set(section.Name, value)
+	}
+	if opts.Model != nil {
+		model := *opts.Model
+		out.Model = &model
 	}
 	out.ContextFiles = append([]ContextFile{}, opts.ContextFiles...)
 	out.Skills = append([]Skill{}, opts.Skills...)
@@ -179,6 +195,16 @@ func buildRules(selectedTools []string, toolGuidelines map[string][]string, prom
 	return strings.Join(lines, "\n")
 }
 
+// renderModel is pi's renderModel. pi's models always carry a name; a Go host
+// may leave it empty, and such a model is named by its id.
+func renderModel(model SystemPromptModel) string {
+	name, details := model.Name, "id: "+model.ID+", provider: "+model.Provider
+	if name == "" || name == model.ID {
+		name, details = model.ID, "provider: "+model.Provider
+	}
+	return "You are powered by the model " + name + " (" + details + ")."
+}
+
 // invalidSectionNameError is pi's "Invalid system prompt section name" throw,
 // with what a valid name looks like.
 func invalidSectionNameError(name string) error {
@@ -188,7 +214,7 @@ func invalidSectionNameError(name string) error {
 // BuildSystemPromptSections builds the ordered, independently replaceable
 // sections of the structured system prompt (pi buildSystemPromptSections): the
 // untagged preamble, then for the default prompt tools, rules and docs, then
-// addendum, project_context, skills and cwd, then the custom Sections. Every
+// addendum, project_context, skills, model and cwd, then the custom Sections. Every
 // section but the preamble is wrapped in a tag of its name, so the model can
 // match later updates to it. These become SystemMessage.Sections in the
 // transcript. ForceSystemPrompt plays no part: a forced prompt has no sections
@@ -229,7 +255,7 @@ func BuildSystemPromptSections(input BuildSystemPromptOptions) (ai.SystemSection
 		if len(visible) > 0 {
 			tools = strings.Join(visible, "\n")
 		}
-		set("tools", tools+"\n\nIn addition to the tools above, you may have access to other custom tools depending on the project.")
+		set("tools", tools+"\n\nAdditional tools may be available.")
 		set("rules", buildRules(declaredTools, opts.ToolGuidelines, opts.PromptGuidelines))
 		set("docs", docsSection(opts))
 	}
@@ -257,6 +283,11 @@ func BuildSystemPromptSections(input BuildSystemPromptOptions) (ai.SystemSection
 		if skills := jstext.Trim(FormatSkillsForPromptWithTool(opts.Skills, skillFileReadTool)); skills != "" {
 			set("skills", skills)
 		}
+	}
+	// Some models (Qwen4) reason far less on agent turns when the prompt does
+	// not name them (upstream 9a71cb569).
+	if opts.Model != nil {
+		set("model", renderModel(*opts.Model))
 	}
 	set("cwd", strings.ReplaceAll(opts.Cwd, `\`, "/"))
 	for _, section := range customSections {
@@ -291,14 +322,13 @@ func docsSection(opts BuildSystemPromptOptions) string {
 	if examplesPath == "" {
 		examplesPath = ExamplesPath()
 	}
-	return `Pi documentation (read only when the user asks about pi itself, its SDK, extensions, themes, skills, or TUI):
+	return `Pi documentation (read only when the user asks about the harness itself, its SDK, extensions, themes, skills, or TUI):
 - Main documentation: ` + readmePath + `
 - Additional docs: ` + docsPath + `
 - Examples: ` + examplesPath + ` (extensions, custom tools, SDK)
 - When reading pi docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory
-- When asked about: extensions (docs/extensions.md, examples/extensions/), themes (docs/themes.md), skills (docs/skills.md), prompt templates (docs/prompt-templates.md), TUI components (docs/tui.md), keybindings (docs/keybindings.md), SDK integrations (docs/sdk.md), custom providers (docs/custom-provider.md), adding models (docs/models.md), pi packages (docs/packages.md), environment variables (docs/environment-variables.md), MCP servers (docs/mcp.md)
-- When working on pi topics, read the docs and examples, and follow .md cross-references before implementing
-- Always read pi .md files completely and follow links to related docs (e.g., tui.md for TUI API details)`
+- When asked about: extensions (docs/extensions.md, examples/extensions/), themes (docs/themes.md), skills (docs/skills.md), prompt templates (docs/prompt-templates.md), TUI components (docs/tui.md), keybindings (docs/keybindings.md), SDK integrations (docs/sdk.md), custom providers (docs/custom-provider.md), adding models (docs/models.md), packages (docs/packages.md), environment variables (docs/environment-variables.md), MCP servers (docs/mcp.md), codemode scripts and non-LLM models such as classifiers and image models (docs/codemode.md)
+- Before implementing harness changes, read the relevant docs and examples in full, following related cross-references.`
 }
 
 // SystemPromptState is the complete prompt state a set of options describes

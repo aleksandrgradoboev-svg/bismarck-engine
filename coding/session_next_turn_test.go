@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
@@ -21,10 +22,10 @@ import (
 // the request by the forced-prompt projection the constructor installs, so the
 // transcript keeps recording the structured sections (upstream 16292398a).
 // testdata/sessionprompt/capture.mts runs the real upstream Agent under
-// AgentSession's own members at 16292398a; these tests replay the same steps
+// AgentSession's own members at bd6ea5c9; these tests replay the same steps
 // through a Session and compare what each request carries.
 
-const sessionPromptCaptureFile = "testdata/sessionprompt/sessionprompt-16292398a.json"
+const sessionPromptCaptureFile = "testdata/sessionprompt/sessionprompt-bd6ea5c9.json"
 
 type sessionPromptThen struct {
 	Model         string   `json:"model"`
@@ -319,7 +320,7 @@ func TestSessionSystemPromptBeforeTheFirstRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := expectedSessionPrompt(t, cwd); before != want {
+	if want := expectedSessionPrompt(t, cwd, reg.GetModel()); before != want {
 		t.Fatalf("SystemPrompt() before the first run:\n--- got ---\n%s\n--- want ---\n%s", before, want)
 	}
 	if declared := sess.Agent.State().SystemPrompt; declared != "" {
@@ -332,5 +333,68 @@ func TestSessionSystemPromptBeforeTheFirstRun(t *testing.T) {
 	}
 	if declared := sess.Agent.State().SystemPrompt; declared != before {
 		t.Fatalf("declared prompt differs from SystemPrompt():\n--- declared ---\n%s\n--- SystemPrompt ---\n%s", declared, before)
+	}
+}
+
+// system-prompt-updates.test.ts "names the request's model and patches only
+// that section after a model switch" (upstream 9a71cb569), and the live
+// options of ab248388f: SystemPrompt names the new model before any request.
+func TestSessionPromptNamesTheRequestsModel(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	reg := providers.RegisterFauxProvider(providers.RegisterFauxProviderOptions{
+		Models: []providers.FauxModelDefinition{{ID: "faux-1", Name: "One"}, {ID: "faux-2", Name: "Two"}},
+	})
+	defer reg.Unregister()
+	sess := NewSession(SessionOptions{Model: reg.GetModel("faux-1"), Cwd: t.TempDir()})
+	section := func(name, id string) string {
+		return "<model>\nYou are powered by the model " + name + " (id: " + id + ", provider: " + reg.GetModel(id).Provider + ").\n</model>"
+	}
+	var systems []ai.SystemMessage
+	respond := func(_ context.Context, req ai.TranscriptContext, _ *ai.SimpleStreamOptions, _ *providers.FauxState, _ *ai.Model) *ai.AssistantMessage {
+		for _, m := range req.Messages {
+			if system, ok := m.(ai.SystemMessage); ok {
+				systems = append(systems, system)
+			}
+		}
+		return providers.FauxAssistantMessage(ai.ContentList{ai.TextContent{Text: "ok"}}, ai.StopStop)
+	}
+	run := func(text string) ai.SystemMessage {
+		t.Helper()
+		systems = nil
+		reg.SetResponses([]providers.FauxResponseStep{respond})
+		if _, err := sess.Run(context.Background(), text); err != nil {
+			t.Fatal(err)
+		}
+		return systems[len(systems)-1]
+	}
+
+	head := run("one")
+	if value, ok := head.Sections.Get("model"); !ok || *value != section("One", "faux-1") {
+		t.Fatalf("first request's sections:\n%s", formatSections(sectionEntries(head.Sections)))
+	}
+
+	sess.SetModel(reg.GetModel("faux-2"), "")
+	if prompt := sessionSystemPrompt(t, sess); !strings.Contains(prompt, section("Two", "faux-2")) {
+		t.Fatalf("SystemPrompt() after the switch:\n%s", prompt)
+	}
+	update := run("two")
+	if want := sectionsOf("model", section("Two", "faux-2")); !reflect.DeepEqual(update.Sections.Entries(), want.Entries()) {
+		t.Fatalf("patch after the switch:\n%s", formatSections(sectionEntries(update.Sections)))
+	}
+	if got, want := ai.GetCurrentSystemPrompt(sess.History()), sessionSystemPrompt(t, sess); got != want {
+		t.Fatalf("replayed prompt:\n%s\n--- SystemPrompt() ---\n%s", got, want)
+	}
+}
+
+// A session without a model names the agent's "unknown" placeholder, as pi's
+// does, and a model its host left unnamed goes by its id.
+func TestSessionPromptWithoutAModelName(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	if prompt := sessionSystemPrompt(t, NewSession(SessionOptions{Cwd: t.TempDir()})); !strings.Contains(prompt, "You are powered by the model unknown (provider: unknown).") {
+		t.Fatalf("prompt without a model:\n%s", prompt)
+	}
+	sess := NewSession(SessionOptions{Cwd: t.TempDir(), Model: &ai.Model{ID: "local", Provider: "host"}})
+	if prompt := sessionSystemPrompt(t, sess); !strings.Contains(prompt, "You are powered by the model local (provider: host).") {
+		t.Fatalf("an unnamed model must go by its id:\n%s", prompt)
 	}
 }

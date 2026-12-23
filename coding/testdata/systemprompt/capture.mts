@@ -1,16 +1,14 @@
 // Captures what real pi's system-prompt.ts builds — the oracle behind
 // coding/systemprompt_golden_test.go.
 //
-//   node --experimental-strip-types capture.mts <extraction> <out.json> <sha>
-//   e.g. ... capture.mts <dir> systemprompt-4259686d9.json 4259686d9
+//   node --import ../pi-src-hooks.mjs capture.mts <extraction> <out.json> <sha>
+//   e.g. ... capture.mts <dir> systemprompt-bd6ea5c9.json bd6ea5c9
 //
-// <extraction> holds packages/ai and packages/coding-agent at <sha>
-// (`git archive <sha> packages/ai packages/coding-agent` from the upstream
-// clone), a node_modules resolving their dependencies (the npm build's), and
-// packages/coding-agent/node_modules/@earendil-works/pi-ai resolving to
-// packages/ai/src. The npm build 0.85.1 predates upstream 9e05370b2 and
-// e4c75a732, so these are src captures: re-verify them against the first build
-// that ships them (the BUILD wins).
+// <extraction> holds packages/ai, packages/schema, packages/telemetry and
+// packages/coding-agent at <sha> (`git archive <sha> <those paths>` from the
+// upstream clone); ../pi-src-hooks.mjs resolves their imports without a
+// node_modules. These are src captures: where a published build differs, the
+// BUILD wins.
 //
 // Each build case calls buildSystemPrompt, buildSystemPromptSections and (from
 // e4c75a732) buildSystemPromptState on its own, recording the value or the
@@ -18,10 +16,11 @@
 //
 // The inputs are the Go port's: toolSnippets is coding.ToolSnippets and
 // toolGuidelines is what NewSession collects from the default tools'
-// PromptGuidelines (core/tools/* is unchanged in range, so the TS definitions
-// agree; the Go test checks the inputs against the Go values). PI_PACKAGE_DIR
+// PromptGuidelines (the Go test checks the inputs against the Go values, and
+// TestToolPromptGuidelines holds those to pi's). PI_PACKAGE_DIR
 // pins the documentation paths to /pkg, which the Go test passes as
-// ReadmePath/DocsPath/ExamplesPath. JS objects whose key order matters
+// ReadmePath/DocsPath/ExamplesPath; on Windows pi resolves that to a drive path,
+// which is written back as /pkg. JS objects whose key order matters
 // (sections) are written as [name, value] pairs and built with
 // Object.fromEntries.
 import fs from "node:fs";
@@ -34,9 +33,15 @@ if (!extraction || !outFile || !sha) {
 	process.exit(2);
 }
 process.env.PI_PACKAGE_DIR = "/pkg";
-const { buildSystemPrompt, buildSystemPromptSections, buildSystemPromptState, diffSystemPromptSections } = await import(
-	pathToFileURL(path.join(extraction, "packages/coding-agent/src/core/system-prompt.ts")).href
-);
+const load = (file: string) => import(pathToFileURL(path.join(extraction, "packages/coding-agent/src", file)).href);
+const { buildSystemPrompt, buildSystemPromptSections, buildSystemPromptState, diffSystemPromptSections } =
+	await load("core/system-prompt.ts");
+const { getReadmePath, getDocsPath, getExamplesPath } = await load("config.ts");
+const pinnedPaths: Array<[string, string]> = [
+	[getReadmePath(), "/pkg/README.md"],
+	[getDocsPath(), "/pkg/docs"],
+	[getExamplesPath(), "/pkg/examples"],
+];
 
 const toolSnippets = {
 	read: "Read file contents",
@@ -54,15 +59,14 @@ const defaultToolGuidelines = {
 	read: ["Use read to examine files instead of cat or sed."],
 	bash: ["You can inspect PI_* environment variables for current model and session details."],
 	edit: [
-		"Use edit for precise changes (edits[].oldText must match exactly)",
-		"When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
-		"Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
-		"Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
+		"Use edit for targeted changes. Batch changes to one file in a single call.",
+		"Each edits[].oldText must exactly and uniquely match the original file. Keep matches short and non-overlapping; merge nearby changes without including large unchanged regions.",
 	],
 	write: ["Use write only for new files or complete rewrites."],
 };
 const demoSkill = { name: "demo", description: "d", filePath: "/proj/.pi/skills/demo/SKILL.md", disableModelInvocation: false };
 const hiddenSkill = { name: "hidden", description: "no", filePath: "/proj/.pi/skills/hidden/SKILL.md", disableModelInvocation: true };
+const qwen = { id: "qwen/qwen4-35b-a3b", name: "Qwen4 35B A3B", provider: "openrouter" };
 const agentsFile = { path: "/proj/AGENTS.md", content: "follow the rules" };
 
 type Pairs = Array<[string, string | null]>;
@@ -201,6 +205,21 @@ const builds: Array<{ name: string; input: Input }> = [
 	{ name: "invalid-section-empty-name", input: { cwd: "/tmp", sections: [["", "x"]] } },
 	{ name: "invalid-section-empty-content", input: { cwd: "/tmp", sections: [["Bad", ""]] } },
 	{ name: "skills-hidden-only", input: { selectedTools: ["read"], toolSnippets, cwd: "/proj", skills: [hiddenSkill] } },
+	// system-prompt.test.ts 'names the model before the working directory, also
+	// with a custom prompt' (upstream 9a71cb569).
+	{
+		name: "model-default-prompt",
+		input: { selectedTools: ["read"], toolSnippets, model: qwen, cwd: "/proj", contextFiles: [agentsFile], skills: [demoSkill] },
+	},
+	{
+		name: "model-named-by-its-id",
+		input: { customPrompt: "You are Exact.", selectedTools: [], model: { ...qwen, name: qwen.id }, cwd: "/tmp" },
+	},
+	{
+		name: "model-section-overridden",
+		input: { customPrompt: "You are Exact.", selectedTools: [], model: qwen, cwd: "/tmp", sections: [["model", "Custom model."]] },
+	},
+	{ name: "model-forced-prompt", input: { forceSystemPrompt: "Exact prompt.", model: qwen, cwd: "/tmp" } },
 	{ name: "empty-custom-prompt", input: { customPrompt: "", selectedTools: [], cwd: "/proj" } },
 	{
 		name: "windows-cwd-and-context-files",
@@ -270,4 +289,6 @@ const out = {
 		patch: entries(diffSystemPromptSections(Object.fromEntries(previous), Object.fromEntries(current))),
 	})),
 };
-fs.writeFileSync(outFile, `${JSON.stringify(out, null, "\t")}\n`);
+const pinPaths = (_key: string, value: unknown) =>
+	typeof value === "string" ? pinnedPaths.reduce((text, [from, to]) => text.replaceAll(from, to), value) : value;
+fs.writeFileSync(outFile, `${JSON.stringify(out, pinPaths, "\t")}\n`);

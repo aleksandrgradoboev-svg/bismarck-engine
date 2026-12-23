@@ -211,7 +211,7 @@ Files: `core/tools/{path-utils,file-mutation-queue,read,edit,write,ls,find,grep}
 | `8da141c2`, `244e5f5d`, `6bf2ab9b` | grep: context printed once, trailing context and the limit notice, totals, a lone CR kept, `./` and `!` in globs, a linked search path | `coding/grepsearch.go` | ported |
 | `a07f2512` | an aborted find does not start fd | `coding/tools.go` | ported: every step checks the context |
 | `4be4cb4f`, `read` of `coding` | the same detail | — | n/a: its `read` never had the note and does not know the model |
-| `705d047c` | shorter system prompt and `edit` guidelines | — | later: the whole prompt changes together, with a new capture |
+| `705d047c` | shorter system prompt and `edit` guidelines | `coding/systemprompt.go` | ported in section 9, with the rest of the prompt |
 
 Differences from pi found on the way and fixed:
 
@@ -286,3 +286,25 @@ five more rows. The exit codes are pi's table run in PowerShell 5.1 and 7.
 Gate: `gofmt`, `go vet ./...` for both systems, `go test ./...`; `go test -race` on the shell tests;
 the tests of `coding`, `durable/tools`, `durable/env` and `internal/proc` built for linux and run
 under WSL.
+
+## 9. System prompt (2026-12-23)
+
+Files: `core/{system-prompt,skills,agent-session}.ts`, `core/tools/edit.ts`.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `705d047c` | shorter preamble, tools note, docs section, skills hint and `edit` guidelines | `coding/systemprompt.go`, `coding/resources.go`, `coding/tools.go` | ported |
+| `9a71cb56` | a `model` section names the model of the request; a switch sends that section alone | `coding/systemprompt.go` (`SystemPromptModel`), `coding/session.go`, `coding/toolregistry.go` | ported |
+| `ab248388` | the prompt options seen after a switch name the new model | `coding/toolregistry.go` (`promptOptions`) | ported for the session's own readers; `before_agent_start` and `getSystemPromptOptions()` are the extension host's |
+
+The docs section also gets the `docs/codemode.md` entry, which entered pi's prompt before
+`c3d8ce44` and was missing here.
+
+What a host sees: every session sends the new texts, also one with a prompt of its own, which gains
+the `model` section. A transcript written before this version gets one patch with the changed
+sections on its next run. A model without a `Name` goes by its ID; in pi the name is required.
+
+Both captures (`coding/testdata/{systemprompt,sessionprompt}`) were taken again at `bd6ea5c9`, with
+cases for the section and for switches in the middle of a run and between runs. They now run on
+pi's sources alone: `coding/testdata/pi-src-hooks.mjs` resolves pi's own packages, and the
+third-party ones the captures never call throw.

@@ -756,9 +756,22 @@ func (s *Session) SetPromptSection(name, content string) {
 	s.systemPromptOptions.Sections = sections
 }
 
-// promptOptions is a snapshot of the prompt options, taken under toolsMu.
+// promptOptions is a snapshot of the prompt options, taken under toolsMu, that
+// names the model the next request goes to (pi
+// _currentBaseSystemPromptOptions).
 func (s *Session) promptOptions() BuildSystemPromptOptions {
 	s.toolsMu.RLock()
 	defer s.toolsMu.RUnlock()
-	return s.systemPromptOptions
+	options := s.systemPromptOptions
+	options.Model = promptModel(s.Agent.State().Model)
+	return options
+}
+
+// promptModel is the model section's identity for model (pi _promptModel); nil
+// without a model.
+func promptModel(model *ai.Model) *SystemPromptModel {
+	if model == nil {
+		return nil
+	}
+	return &SystemPromptModel{ID: model.ID, Name: model.Name, Provider: model.Provider}
 }

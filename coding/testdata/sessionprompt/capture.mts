@@ -2,18 +2,13 @@
 // transcript across prompts and continued turns — the oracle behind
 // coding/session_next_turn_test.go.
 //
-//   node --experimental-strip-types capture.mts <extraction> <out.json> <sha>
-//   e.g. ... capture.mts <dir> sessionprompt-16292398a.json 16292398a
+//   node --import ../pi-src-hooks.mjs capture.mts <extraction> <out.json> <sha>
+//   e.g. ... capture.mts <dir> sessionprompt-bd6ea5c9.json bd6ea5c9
 //
-// <extraction> holds packages/ai, packages/agent and packages/coding-agent at
-// <sha> (`git archive <sha> packages/ai packages/agent packages/coding-agent`
-// from the upstream clone), a node_modules resolving their dependencies (the
-// npm build's), packages/ai/src/providers/data (the generated model catalog,
-// needed only so the modules import), and
-// packages/{agent,coding-agent}/node_modules/@earendil-works/{pi-ai,pi-agent-core}
-// resolving to packages/{ai,agent}/src. The npm build 0.85.1 predates upstream
-// 9e05370b2 and e4c75a732, so these are src captures: re-verify them against
-// the first build that ships them (the BUILD wins).
+// <extraction> holds packages/ai, packages/schema, packages/telemetry,
+// packages/agent and packages/coding-agent at <sha> (`git archive <sha> <those
+// paths>` from the upstream clone); ../pi-src-hooks.mjs resolves their imports without a node_modules.
+// These are src captures: where a published build differs, the BUILD wins.
 //
 // AgentSession itself does not import under node without the host's modules
 // (theme, export-html, tools/index), so the script runs the REAL upstream Agent
@@ -21,9 +16,11 @@
 // declaration, taken verbatim from core/agent-session.ts at <sha> and
 // type-stripped: _installAgentNextTurnRefresh,
 // _installAgentForcedPromptProjection, _preparePromptAndToolLoadout,
+// _applyToolLoadout, _promptModel, _currentBaseSystemPromptOptions,
 // _normalizePromptGuidelines, getActiveToolNames and the systemPrompt getter.
 // Transcribed around them (each marked below): sdk.ts's Agent with no prompt and
-// no tools, _buildRuntime's loadout for the default tools, prompt()'s declaration
+// no tools, _buildRuntime's loadout for the default tools (all activatable, none
+// with a prepareLoadout hook), prompt()'s declaration
 // with no extension handlers (or, for a step with `force`, with the options a
 // before_agent_start handler returning that systemPrompt leaves:
 // forceSystemPrompt set on the normalized base options — runner.ts
@@ -106,6 +103,9 @@ const members = [
 	"private _installAgentNextTurnRefresh(): void {",
 	"private _installAgentForcedPromptProjection(): void {",
 	"private _preparePromptAndToolLoadout(",
+	"private _applyToolLoadout(",
+	"private _promptModel(): SystemPromptModel {",
+	"private _currentBaseSystemPromptOptions(): NormalizedBuildSystemPromptOptions {",
 	"private _normalizePromptGuidelines(",
 	"getActiveToolNames(): string[] {",
 	"get systemPrompt(): string {",
@@ -143,10 +143,8 @@ const toolGuidelines = {
 	read: ["Use read to examine files instead of cat or sed."],
 	bash: ["You can inspect PI_* environment variables for current model and session details."],
 	edit: [
-		"Use edit for precise changes (edits[].oldText must match exactly)",
-		"When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
-		"Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
-		"Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
+		"Use edit for targeted changes. Batch changes to one file in a single call.",
+		"Each edits[].oldText must exactly and uniquely match the original file. Keep matches short and non-overlapping; merge nearby changes without including large unchanged regions.",
 	],
 	write: ["Use write only for new files or complete rewrites."],
 };
@@ -172,7 +170,7 @@ function project(message: any) {
 	};
 }
 
-const fauxModel = (id: string) => ({ id, api: "faux", provider: "faux", reasoning: true });
+const fauxModel = (id: string) => ({ id, name: id, api: "faux", provider: "faux", reasoning: true });
 
 function createSession(requests: unknown[][], requestState: unknown[], replies: Reply[]) {
 	let session: any;
@@ -215,6 +213,10 @@ function createSession(requests: unknown[][], requestState: unknown[], replies: 
 	session = Object.assign(Object.create(AgentSessionMembers.prototype), {
 		agent,
 		_toolRegistry: new Map(tools.map((tool) => [tool.name, tool])),
+		_toolDefinitions: new Map(),
+		_hiddenDeclarations: new Set(),
+		_getToolExposure: () => "direct",
+		_isActivatable: () => true,
 		_runSystemPromptOptions: undefined,
 		// _compactBeforeNextAssistantResponse: below the threshold it returns the context.
 		_compactBeforeNextAssistantResponse: async (context: unknown) => context,
@@ -252,7 +254,7 @@ async function run(steps: Step[]) {
 				replies.push(...step.replies);
 				// prompt() with no extension handlers: emitBeforeAgentStart returns the
 				// normalized base options and selectedTools becomes the live loadout.
-				const options = systemPrompt.normalizeBuildSystemPromptOptions(session._baseSystemPromptOptions);
+				const options = systemPrompt.normalizeBuildSystemPromptOptions(session._currentBaseSystemPromptOptions());
 				if (step.force !== undefined) options.forceSystemPrompt = step.force;
 				options.selectedTools = session.getActiveToolNames();
 				const messages: unknown[] = [{ role: "user", content: [{ type: "text", text: step.text }], timestamp: 0 }];
@@ -359,6 +361,23 @@ const scenarios: Array<{ name: string; loadoutChange?: boolean; steps: Step[] }>
 		steps: [
 			{ kind: "prompt", text: "one", force: "Prompt A.", replies: [readCall, { text: "done" }] },
 			{ kind: "prompt", text: "two", force: "Prompt B.", replies: [{ text: "second" }] },
+		],
+	},
+	{
+		// A model switched mid-run and again between prompts: each request after a
+		// switch gets a patch of the model section alone (upstream 9a71cb569).
+		name: "model-switch-patches-the-model-section",
+		steps: [
+			{
+				kind: "prompt",
+				text: "one",
+				replies: [
+					{ ...readCall, then: { model: "faux-2" } },
+					{ text: "done", then: { model: "faux-1" } },
+				],
+			},
+			{ kind: "prompt", text: "two", replies: [{ text: "second" }] },
+			{ kind: "prompt", text: "three", replies: [{ text: "third" }] },
 		],
 	},
 	{

@@ -40,7 +40,7 @@ func sectionNames(sections ai.SystemSections) []string {
 
 // expectedSessionPrompt is the prompt NewSession must declare for its default
 // tools in cwd, built independently of the Session.
-func expectedSessionPrompt(t *testing.T, cwd string) string {
+func expectedSessionPrompt(t *testing.T, cwd string, model *ai.Model) string {
 	t.Helper()
 	tools := resolveTools(cwd, SessionOptions{}, nil, nil)
 	names := make([]string, 0, len(tools))
@@ -51,6 +51,7 @@ func expectedSessionPrompt(t *testing.T, cwd string) string {
 		SelectedTools:  names,
 		ToolSnippets:   ToolSnippets,
 		ToolGuidelines: toolPromptGuidelines(tools),
+		Model:          &SystemPromptModel{ID: model.ID, Name: model.Name, Provider: model.Provider},
 		Cwd:            cwd,
 		ContextFiles:   LoadProjectContextFiles(cwd),
 		Skills:         sessionSkills(cwd, false),
@@ -89,13 +90,13 @@ func TestSessionDeclaresPromptAndToolsOnce(t *testing.T) {
 	if content, isString := head.StringContent(); !isString || content != "" {
 		t.Fatalf("head content = %q (string form %v), want \"\"", content, isString)
 	}
-	if got, want := sectionNames(head.Sections), []string{"preamble", "tools", "rules", "docs", "cwd"}; !reflect.DeepEqual(got, want) {
+	if got, want := sectionNames(head.Sections), []string{"preamble", "tools", "rules", "docs", "model", "cwd"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("head sections = %v, want %v", got, want)
 	}
 	if got, want := toolNames(head.ToolsAdded), []string{"read", "bash", "edit", "write"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("head toolsAdded = %v, want %v", got, want)
 	}
-	if got, want := ai.GetSystemMessageText(head), expectedSessionPrompt(t, cwd); got != want {
+	if got, want := ai.GetSystemMessageText(head), expectedSessionPrompt(t, cwd, reg.GetModel()); got != want {
 		t.Fatalf("declared prompt drift:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 	}
 	if got, want := ai.GetSystemMessageText(head), sessionSystemPrompt(t, sess); got != want {
@@ -215,13 +216,13 @@ func TestSessionDeclaresPromptForTranscriptWithoutSystemMessage(t *testing.T) {
 		t.Fatalf("roles = %v, want %v", got, want)
 	}
 	declaration := history[1].(ai.SystemMessage)
-	if got, want := sectionNames(declaration.Sections), []string{"preamble", "tools", "rules", "docs", "cwd"}; !reflect.DeepEqual(got, want) {
+	if got, want := sectionNames(declaration.Sections), []string{"preamble", "tools", "rules", "docs", "model", "cwd"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("declared sections = %v, want %v", got, want)
 	}
 	if got, want := toolNames(declaration.ToolsAdded), []string{"read", "bash", "edit", "write"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("declared tools = %v, want %v", got, want)
 	}
-	if got, want := ai.GetCurrentSystemPrompt(request.Messages), expectedSessionPrompt(t, cwd); got != want {
+	if got, want := ai.GetCurrentSystemPrompt(request.Messages), expectedSessionPrompt(t, cwd, reg.GetModel()); got != want {
 		t.Fatalf("request prompt drift:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 	}
 }
@@ -376,7 +377,7 @@ func TestSessionRecordsDeclaredSystemMessage(t *testing.T) {
 	if err := json.Unmarshal(system, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := jsonKeys(t, fields.Sections), []string{"preamble", "tools", "rules", "docs", "cwd"}; !reflect.DeepEqual(got, want) {
+	if got, want := jsonKeys(t, fields.Sections), []string{"preamble", "tools", "rules", "docs", "model", "cwd"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("recorded sections = %v, want %v", got, want)
 	}
 	if ts := string(fields.Timestamp); ts == "" || strings.ContainsAny(ts, ".eE\"") {
@@ -387,7 +388,7 @@ func TestSessionRecordsDeclaredSystemMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ai.GetCurrentSystemPrompt(messages), expectedSessionPrompt(t, cwd); got != want {
+	if got, want := ai.GetCurrentSystemPrompt(messages), expectedSessionPrompt(t, cwd, reg.GetModel()); got != want {
 		t.Fatalf("reloaded prompt drift:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 	}
 }
