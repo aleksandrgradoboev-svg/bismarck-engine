@@ -69,7 +69,7 @@ func TestReportsSayWhichTaskReportedAFailureOrFaulted(t *testing.T) {
 		typ     durable.ReportType
 		reason  string
 	}{{"noted", durable.ReportTaskError, ""}, {"broken", durable.ReportTaskFaulted, "threw"}}
-	errs, infos := o.reports.all(), o.reports.allInfos()
+	errs, infos := o.reports.both()
 	for i, w := range want {
 		info := infos[i]
 		if errs[i].Error() != w.message || info.Type != w.typ || info.Task == nil || *info.Task != task || info.Extension != "tasks" || info.Reason != w.reason {
@@ -101,7 +101,7 @@ func TestReportsNameTheExtensionWhoseDefinitionRanAlsoAfterAnotherOneReplacedIt(
 	close(gate)
 	waitDone(t, o.h, id)
 	faulted := func() (durable.ReportInfo, string, bool) {
-		errs, infos := o.reports.all(), o.reports.allInfos()
+		errs, infos := o.reports.both()
 		for i, info := range infos {
 			if info.Type == durable.ReportTaskFaulted {
 				return info, errs[i].Error(), true
@@ -181,7 +181,7 @@ func TestReportsTellExtensionListenerWakeAndTimerFailuresFromAFailedSession(t *t
 	// Both the Session's and the scheduler's timers fail, in no fixed order;
 	// each says so.
 	timerReports := func() (count int, wrong *durable.ReportInfo) {
-		errs, infos := o.reports.all(), o.reports.allInfos()
+		errs, infos := o.reports.both()
 		for i, err := range errs {
 			if err.Error() != "no timers" {
 				continue
