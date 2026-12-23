@@ -311,9 +311,8 @@ third-party ones the captures never call throw.
 
 ## 10. Codemode, part one: the package (2026-12-23)
 
-Files: `packages/codemode/src/**`. The hosts, `extensions/{codemode,tool-search,mcp}` and durable's
-codemode, are the next parts; until then nothing calls the new discovery, and scripts see only the
-prelude's changes.
+Files: `packages/codemode/src/**`. The hosts are the next parts: `extensions/{codemode,tool-search,mcp}`
+in section 11, durable's codemode later.
 
 | Commit | What | Go | Decision |
 |---|---|---|---|
@@ -340,3 +339,37 @@ summaries and tokens; `capture.mts` takes them. What differs:
   make it longer than the budget; pi leaves it out without a word.
 - `FindToolNamed` matches a name without an ASCII letter or digit only exactly; pi compares all such
   names as equal.
+
+## 11. Codemode, part two: the coding agent's hosts (2026-12-23)
+
+Files: `packages/coding-agent/src/extensions/{codemode,tool-search,mcp}`, `core/agent-session.ts`,
+`packages/agent/src/agent-loop.ts`. Durable's codemode is a later part.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `41579bb07`, `4d1a0f0fa`, `4b2431df3`, `e5d29bdc4` | the tool's description is fixed; a `codemode` prompt section lists what scripts can call, written before every prompt; `api()` in scripts; the inline budget is 0 | `coding/codemodetool`, `ToolDefinition.PromptSection` | ported |
+| `3b308631d` | a declared tool's description says only what it resolves to, and only when that is not its text | `codemodetool.PrepareLoadout` | ported |
+| `d3a56cf94` | pending namespaces: a script's call waits for a connecting server's tool | `Session.RegisterPendingNamespace`, `codemodetool/pending.go`, `mcpext/{manager,bind}.go` | ported |
+| `41579bb07` | a direct call of a tool only scripts reach says so | `AgentLoopConfig.MissingToolError`, `ToolDefinition.DirectCallError` | ported |
+| `41579bb07` | `tool_search` ranks with codemode's ranker | `coding/toolsearch` | ported; `internal/search` stays for durable |
+| - | a loadout that drops only tools outside the restored one keeps the pending tools | `Session.SetActiveTools` | ported (`_restoredToolNames`) |
+
+What changes for a host:
+
+- `codemodetool.Description` takes a docs path, `PrepareLoadout` the mode and the listed tools;
+  `DescriptionOptions` and `ScriptReach` are gone, and `codemodetool.Session` needs
+  `PendingNamespaces`. `toolsearch` no longer exports the ranker: use `codemode.SearchCatalog`.
+- `DefaultInlineBudget` went from 3000 to 0: the section names the tools, and scripts look
+  declarations up. `LoadoutOptions.InlineBudget` brings them back.
+- `mcp_servers` lists only the servers the codemode section does not, such as a failed one.
+
+What differs from pi:
+
+- pi registers sections and pending namespaces through its extension API; here they are fields of
+  `ToolDefinition` and a method of `Session`.
+- The description names a docs file only when `Options.DocsPath` is set: the engine ships none.
+- A server that needs a sign-in fails a script's call with `it needs a sign-in`, without pi's
+  `/mcp login`, which this engine does not have.
+
+`codemodetool/testdata/description` holds pi's own sections, descriptions, hidden declarations and
+direct-call errors for seven loadouts; `capture.mjs` takes them.

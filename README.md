@@ -52,8 +52,8 @@ Contributions, test runs on your platform and bug reports are welcome — start 
 | [`chord`](chord/), [`chord/delta`](chord/delta/), [`chord/output`](chord/output/) | `@earendil-works/chord` | Strict JSON, service identities and wire types, replicated state; JSON change tracking and operations; bounded output streams and paced progress commits. |
 | [`coding/mcpext`](coding/mcpext/) | `pi-coding-agent` extensions/mcp | MCP servers from `mcp.json`, their tools with exposures (`direct`, `codemode`, `deferred`, `hidden`), resource tools, and `Bind`, which wires a server manager into a session. |
 | [`codemode`](codemode/) | `@earendil-works/pi-codemode` | The script sandbox: QuickJS (quickjs-ng, the `quickjs-wasi` build pi uses) under [wazero](https://github.com/tetratelabs/wazero), TypeScript declarations of the callable tools. |
-| [`coding/codemodetool`](coding/codemodetool/) | `pi-coding-agent` extensions/codemode | The `codemode` tool: the model writes JavaScript that calls other tools; its description lists them within a token budget. |
-| [`coding/toolsearch`](coding/toolsearch/) | `pi-coding-agent` extensions/tool-search | The `tool_search` tool and the BM25 ranker scripts' `searchTools()` shares. |
+| [`coding/codemodetool`](coding/codemodetool/) | `pi-coding-agent` extensions/codemode | The `codemode` tool: the model writes JavaScript that calls other tools; a prompt section lists them, and scripts look them up with `api()`. |
+| [`coding/toolsearch`](coding/toolsearch/) | `pi-coding-agent` extensions/tool-search | The `tool_search` tool, ranking as scripts' `searchTools()` does. |
 | [`coding/subagentext`](coding/subagentext/) | `pi-coding-agent` examples/extensions/subagent | The `subagent` tool: tasks delegated to agents defined in `.md` files, one at a time, in parallel or as a chain, each in a session of its own built by the host. |
 | [`cmd/pi`](cmd/pi/) | `pi` CLI | Print mode, interactive REPL, session resume, `pi models`, `pi sessions`. |
 

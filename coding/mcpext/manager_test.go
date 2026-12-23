@@ -66,7 +66,7 @@ func TestServersSectionLeavesOutServersThatDoNotFit(t *testing.T) {
 		t.Fatalf("%d chars", utf16Length(section))
 	}
 	lines := strings.Split(section, "\n")
-	m := regexp.MustCompile(`^- … (\d+) more servers; find their tools with searchTools\(\)$`).FindStringSubmatch(lines[len(lines)-1])
+	m := regexp.MustCompile(`^- … (\d+) more servers; find their tools with api\(\)$`).FindStringSubmatch(lines[len(lines)-1])
 	if m == nil {
 		t.Fatalf("last line %q", lines[len(lines)-1])
 	}
@@ -290,9 +290,7 @@ func TestServerSummary(t *testing.T) {
 		{"", "Only a heading:", "Only a heading:"},
 		{"", "First:\nSecond:", "First:"},
 	} {
-		s := listing("docs", c.description, "")
-		s.Instructions = c.instructions
-		if got := serverSummary(s); got != c.want {
+		if got := serverSummary(c.description, c.instructions); got != c.want {
 			t.Errorf("%q, %q: %q, want %q", c.description, c.instructions, got, c.want)
 		}
 	}
@@ -349,5 +347,31 @@ func TestDemotedTools(t *testing.T) {
 	}
 	if codemode, _ := m.ConfiguredDiscovery(); codemode || len(m.Problems()) != 0 {
 		t.Fatalf("disabled: codemode %v, problems %q", codemode, m.Problems())
+	}
+}
+
+// The words are compared as codemode resolves members: case and punctuation do
+// not count.
+func TestWaitForReachIgnoresPunctuation(t *testing.T) {
+	entry := stdioEntry("my-docs")
+	release := make(chan struct{})
+	m := NewManager(ManagerOptions{
+		Config: LoadedConfig{Servers: []ServerEntry{entry}},
+		Cwd:    t.TempDir(),
+		NewTransport: func(ServerEntry, string, mcp.AuthProvider) (mcp.Transport, error) {
+			<-release
+			_, tr := newFakeServer(fakeServerOptions{})
+			return tr, nil
+		},
+	})
+	defer m.Close()
+	defer close(release)
+	m.Start()
+	for word, waits := range map[string]bool{"MCP.My_Docs.search": true, "mcp__my_docs": true, "mcp__other": false, "docs": false} {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+		if err := m.WaitForReach(ctx, false, []string{word}); (err != nil) != waits {
+			t.Errorf("%s: waited %v, want %v", word, err != nil, waits)
+		}
+		cancel()
 	}
 }

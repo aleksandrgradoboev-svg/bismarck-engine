@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -54,9 +55,8 @@ func TestResultSchema(t *testing.T) {
 		Namespace: func(string) *coding.ToolNamespace {
 			return nil
 		},
-		PromptGuidelines: func(string) []string { return nil },
 	}
-	got := codemodetool.PrepareLoadout(loadout, codemodetool.LoadoutOptions{}).Descriptions[tool.Name]
+	got := codemodetool.PrepareLoadout(loadout, codemodetool.ModeOn, nil).Descriptions[tool.Name]
 	if !strings.HasSuffix(got, "resolves to `{ content, structuredContent?: { hits? }, isError? }`.") {
 		t.Fatalf("description:\n%s", got)
 	}
@@ -127,6 +127,14 @@ type bound struct {
 // connect.
 func bindWith(t *testing.T, entries []ServerEntry, servers map[string]fakeServerOptions, autoEnable *bool) *bound {
 	t.Helper()
+	return bindTransports(t, entries, func(name string) (mcp.Transport, error) {
+		_, tr := newFakeServer(servers[name])
+		return tr, nil
+	}, codemodetool.LoadoutOptions{}, autoEnable)
+}
+
+func bindTransports(t *testing.T, entries []ServerEntry, open func(name string) (mcp.Transport, error), loadout codemodetool.LoadoutOptions, autoEnable *bool) *bound {
+	t.Helper()
 	gate := make(chan struct{})
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate) }) }
@@ -135,8 +143,7 @@ func bindWith(t *testing.T, entries []ServerEntry, servers map[string]fakeServer
 		Cwd:    t.TempDir(),
 		NewTransport: func(e ServerEntry, _ string, _ mcp.AuthProvider) (mcp.Transport, error) {
 			<-gate
-			_, tr := newFakeServer(servers[e.Name])
-			return tr, nil
+			return open(e.Name)
 		},
 	})
 	// Cleanups run last first: release the transports before Close, which
@@ -150,7 +157,7 @@ func bindWith(t *testing.T, entries []ServerEntry, servers map[string]fakeServer
 		Cwd:   t.TempDir(), NoTools: coding.NoToolsBuiltin, NoContextFiles: true, NoSkills: true,
 		StreamFn: model.stream,
 	})
-	sess.RegisterTools(codemodetool.Definition(codemodetool.Options{Session: sess, Store: &codemodetool.Store{}}), toolsearch.Definition(sess))
+	sess.RegisterTools(codemodetool.Definition(codemodetool.Options{Session: sess, Store: &codemodetool.Store{}, Loadout: loadout}), toolsearch.Definition(sess))
 	var warnings []string
 	var mu sync.Mutex
 	Bind(sess, m, BindOptions{Warn: func(message string) {
@@ -202,9 +209,10 @@ func resultTexts(m *ai.ToolResultMessage) string {
 }
 
 // TestBindCodemodeServer: with the default codemode exposure, codemode is
-// activated from the config before the server connects; a script that names
-// the server waits for it, then calls its tool and receives the
-// CallToolResult; the prompt lists the server in mcp_servers.
+// activated from the config before the server connects; a script's call to the
+// server's tool waits for it, then runs it and receives the CallToolResult; the
+// codemode section lists the server, as connecting at first, and mcp_servers is
+// left out.
 func TestBindCodemodeServer(t *testing.T) {
 	b := bindWith(t, docsEntry(""), docsServer, nil)
 	if active := b.sess.ActiveToolNames(); !slices.Equal(active, []string{codemodetool.ToolName}) {
@@ -224,8 +232,14 @@ func TestBindCodemodeServer(t *testing.T) {
 		t.Fatalf("script result (error %v):\n%s", result.IsError, text)
 	}
 	_, prompt := b.model.last()
-	if !strings.Contains(prompt, "<mcp_servers>") || !strings.Contains(prompt, "- mcp__docs (codemode): Project documentation") {
+	if strings.Contains(prompt, "<mcp_servers>") || !strings.Contains(prompt, "\n- mcp__docs (connecting: its tools are not listed yet; a call to one by name waits for it): Project documentation") {
 		t.Fatalf("prompt:\n%s", prompt)
+	}
+	if _, err := b.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if _, prompt := b.model.last(); strings.Contains(prompt, "<mcp_servers>") || !strings.Contains(prompt, "\n- mcp__docs: Project documentation") {
+		t.Fatalf("second prompt:\n%s", prompt)
 	}
 	// The tool carries its server's namespace.
 	for _, d := range b.sess.AllTools() {
@@ -388,5 +402,162 @@ func TestDiscoveryKeepsToolsRegisteredMeanwhile(t *testing.T) {
 		if active := sess.ActiveToolNames(); !slices.Contains(active, "mcp__late__run") || !slices.Contains(active, codemodetool.ToolName) {
 			t.Fatalf("round %d: active %v", i, active)
 		}
+	}
+}
+
+// runScript runs one prompt whose model calls codemode with code, and returns
+// the result.
+func (b *bound) runScript(t *testing.T, code string) *ai.ToolResultMessage {
+	t.Helper()
+	b.model.respond(toolCall(codemodetool.ToolName, map[string]any{"code": code}))
+	if _, err := b.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	return lastResult(t, b.sess, codemodetool.ToolName)
+}
+
+func (b *bound) releaseSoon() {
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		b.release()
+	}()
+}
+
+// pi "calls a connecting server's tool from a codemode script once it is
+// there".
+func TestScriptCallsAConnectingServersTool(t *testing.T) {
+	for _, call := range []string{"tools.mcp__docs__search", "tools.mcp.docs.search", "tools.mcp__docs.search", "tools.MCP__Docs__Search", "tools.MCP.Docs.Search"} {
+		t.Run(call, func(t *testing.T) {
+			b := bindWith(t, docsEntry(""), docsServer, nil)
+			b.releaseSoon()
+			result := b.runScript(t, `return (await `+call+`({ q: "x" })).content[0].text;`)
+			if result.IsError || !strings.HasSuffix(resultTexts(result), "ok") {
+				t.Fatalf("error %v: %s", result.IsError, resultTexts(result))
+			}
+			d, ok := result.Details.(codemodetool.Details)
+			if !ok || len(d.Calls) != 1 || d.Calls[0].Name != "mcp__docs__search" || d.Calls[0].Status != codemodetool.CallOK {
+				t.Fatalf("details %#v", result.Details)
+			}
+		})
+	}
+}
+
+// pi "fails a script's call to a tool the connecting server does not bring" and
+// "waits for a connecting server before a script looks up tools".
+func TestScriptAndAConnectingServer(t *testing.T) {
+	b := bindWith(t, docsEntry(""), docsServer, nil)
+	b.releaseSoon()
+	result := b.runScript(t, `return await tools.mcp__docs__nope({});`)
+	if want := `Tool "mcp__docs__nope" is not available: mcp__docs has no such tool. Its tools: mcp__docs__search`; !result.IsError || !strings.Contains(resultTexts(result), want) {
+		t.Fatalf("error %v: %s", result.IsError, resultTexts(result))
+	}
+	b = bindWith(t, docsEntry(""), docsServer, nil)
+	b.releaseSoon()
+	if result := b.runScript(t, `return await api("mcp__docs");`); result.IsError || !strings.Contains(resultTexts(result), "mcp__docs__search") {
+		t.Fatalf("api: %s", resultTexts(result))
+	}
+	// pi "answers a search across namespaces without waiting for a connecting
+	// server, and says so".
+	b = bindWith(t, docsEntry(""), docsServer, nil)
+	if result := b.runScript(t, `return await api({ query: "search" });`); !strings.Contains(resultTexts(result), "// not searched, still connecting: mcp__docs; look again in a later script, or call a tool by name") {
+		t.Fatalf("search: %s", resultTexts(result))
+	}
+}
+
+// pi "fails a script's call to a server that failed to connect, with why"; a
+// server that failed or waits for a sign-in is listed in mcp_servers, and
+// connecting it again makes it pending again.
+func TestScriptAndAServerThatFails(t *testing.T) {
+	var mu sync.Mutex
+	var failure error = errors.New("spawn docs ENOENT\nmore")
+	b := bindTransports(t, docsEntry(""), func(name string) (mcp.Transport, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if failure != nil {
+			return nil, failure
+		}
+		_, tr := newFakeServer(docsServer[name])
+		return tr, nil
+	}, codemodetool.LoadoutOptions{}, nil)
+	b.releaseSoon()
+	result := b.runScript(t, `return await tools.mcp__docs__search({});`)
+	if text := resultTexts(result); !strings.Contains(text, `Tool "mcp__docs__search" is not available: mcp__docs failed to connect: `) || !strings.Contains(text, "spawn docs ENOENT") || strings.Contains(text, "more") {
+		t.Fatalf("failed: %s", text)
+	}
+	if _, err := b.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if _, prompt := b.model.last(); !strings.Contains(prompt, "- mcp__docs (codemode): Project documentation") || strings.Contains(prompt, "connecting:") {
+		t.Fatalf("prompt:\n%s", prompt)
+	}
+
+	mu.Lock()
+	failure = nil
+	pending := make(chan int, 1)
+	go func() {
+		// Holding mu keeps the reconnect in flight.
+		waitFor(t, func() bool { return len(b.sess.PendingNamespaces()) == 1 })
+		pending <- len(b.sess.PendingNamespaces())
+		mu.Unlock()
+	}()
+	if err := b.m.Reconnect(context.Background(), "docs"); err != nil {
+		t.Fatal(err)
+	}
+	if n := <-pending; n != 1 {
+		t.Fatalf("pending %d", n)
+	}
+	waitFor(t, func() bool { return len(b.sess.PendingNamespaces()) == 0 })
+	if result := b.runScript(t, `return await tools.mcp__docs__search({});`); result.IsError {
+		t.Fatalf("after reconnect: %s", resultTexts(result))
+	}
+}
+
+func TestScriptAndAServerThatNeedsASignIn(t *testing.T) {
+	entries := []ServerEntry{httpEntry("docs", nil)}
+	b := bindTransports(t, entries, func(string) (mcp.Transport, error) {
+		_, tr := newFakeServer(fakeServerOptions{})
+		return &failingTransport{Transport: tr, fail: func(mcp.Message) error {
+			return &mcp.AuthRequiredError{HTTPError: mcp.HTTPError{Status: 401, Msg: "MCP server requires authentication"}}
+		}}, nil
+	}, codemodetool.LoadoutOptions{}, nil)
+	b.releaseSoon()
+	if text := resultTexts(b.runScript(t, `return await tools.mcp__docs__search({});`)); !strings.Contains(text, "mcp__docs failed to connect: it needs a sign-in") {
+		t.Fatalf("got %s", text)
+	}
+}
+
+// pi "lists a server with direct tools as connecting while the first prompt
+// waits for it" and "keeps direct tools declared in mode only until a codemode
+// section lists them".
+func TestDirectToolsOfAConnectingServer(t *testing.T) {
+	entries := docsEntry(ExposureDirect)
+	entries[0].Config.ToolExposure = []ToolExposureEntry{{"shot", ExposureCodemode}}
+	b := bindTransports(t, entries, func(name string) (mcp.Transport, error) {
+		_, tr := newFakeServer(docsServer[name])
+		return tr, nil
+	}, codemodetool.LoadoutOptions{Mode: func() codemodetool.Mode { return codemodetool.ModeOnly }}, nil)
+	b.releaseSoon()
+	if _, err := b.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	tools, prompt := b.model.last()
+	if !slices.Contains(tools, "mcp__docs__search") || strings.Contains(prompt, "mcp__docs__search`") || !strings.Contains(prompt, "\n- mcp__docs (connecting:") {
+		t.Fatalf("first: tools %v, prompt:\n%s", tools, prompt)
+	}
+	if _, err := b.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if tools, prompt := b.model.last(); slices.Contains(tools, "mcp__docs__search") || !strings.Contains(prompt, "### `mcp__docs__search`") {
+		t.Fatalf("second: tools %v, prompt:\n%s", tools, prompt)
+	}
+}
+
+func TestServerNamespaceDescription(t *testing.T) {
+	ns := ServerNamespace("docs", "", "Usage rules:\nSearch first.\nThen read.")
+	if ns.Description != "Search first." || ns.Instructions != "Usage rules:\nSearch first.\nThen read." || !slices.Equal(ns.Aliases, []string{"docs"}) {
+		t.Fatalf("%+v", ns)
+	}
+	if ns := ServerNamespace("docs", strings.Repeat("x", 300), "Other."); utf16Length(ns.Description) != maxServerDescriptionChars {
+		t.Fatalf("%d", utf16Length(ns.Description))
 	}
 }

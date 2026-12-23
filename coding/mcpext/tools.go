@@ -339,14 +339,15 @@ type ToolDefinition struct {
 	Namespace *coding.ToolNamespace
 }
 
-// ServerNamespace is the namespace of a server's tools (pi registerTools):
-// mcp__<server>, found by describeNamespace() under the server's own name too,
-// with the configured description and the server's instructions.
+// ServerNamespace is the namespace of a server's tools (pi serverNamespace):
+// mcp__<server>, found by api() under the server's own name too, with the
+// server's instructions and a one-line summary from the configured description
+// or those instructions, known once it connected.
 func ServerNamespace(server, description, instructions string) *coding.ToolNamespace {
 	return &coding.ToolNamespace{
 		Name:         Namespace(server),
 		Aliases:      []string{server},
-		Description:  strings.TrimSpace(description),
+		Description:  truncateUnits(serverSummary(description, instructions), maxServerDescriptionChars),
 		Instructions: instructions,
 	}
 }

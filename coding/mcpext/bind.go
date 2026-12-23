@@ -9,12 +9,15 @@ import (
 )
 
 // Bind wires a Manager into a session as pi's MCP extension does through its
-// extension API (extensions/mcp/index.ts v1.2.0): the manager's tools are
-// registered with the session whenever they change; before each prompt the
-// session waits, boundedly, for the servers whose tools are declared and
-// lists the servers in the mcp_servers prompt section; before a tool runs it
-// waits for the servers the call needs; and the codemode and tool_search
-// tools are activated when the servers' exposures need them.
+// extension API (extensions/mcp/index.ts v1.10.0): the manager's tools are
+// registered with the session whenever they change; a server with tools not
+// declared to the model is a pending namespace of the session while it
+// connects, so a codemode script's call to one of its tools waits for it;
+// before each prompt the session waits, boundedly, for the servers whose tools
+// are declared, and lists in the mcp_servers prompt section the servers the
+// codemode section does not; before a tool runs it waits for the servers the
+// call needs; and the codemode and tool_search tools are activated when the
+// servers' exposures need them.
 //
 // The codemode and tool_search tools are not created here: register them with
 // the session first (codemodetool.Definition, toolsearch.Definition), as pi's
@@ -52,7 +55,9 @@ type binder struct {
 
 	mu sync.Mutex
 	// exposures are the tools' exposures as last registered.
-	exposures         map[string]Exposure
+	exposures map[string]Exposure
+	// declared are the attempts declared as pending namespaces, by namespace.
+	declared          map[string]<-chan struct{}
 	warnedUnreachable bool
 }
 
@@ -86,9 +91,30 @@ func (b *binder) sync() {
 		b.exposures[d.Tool.Name] = d.Exposure
 	}
 	b.sess.RegisterTools(converted...)
+	b.declarePending()
 	if len(leaving) > 0 {
 		active := b.sess.ActiveToolNames()
 		b.sess.SetActiveTools(slices.DeleteFunc(active, func(name string) bool { return slices.Contains(leaving, name) }))
+	}
+}
+
+// declarePending makes the namespaces of connecting servers pending in the
+// session until their attempt ends. b.mu must be held.
+func (b *binder) declarePending() {
+	for _, server := range b.m.connecting() {
+		name := server.namespace.Name
+		if b.declared[name] == server.ready {
+			continue
+		}
+		if b.declared == nil {
+			b.declared = map[string]<-chan struct{}{}
+		}
+		b.declared[name] = server.ready
+		settle := b.sess.RegisterPendingNamespace(*server.namespace)
+		go func() {
+			<-server.ready
+			settle(server.failure())
+		}()
 	}
 }
 
@@ -153,22 +179,36 @@ func (b *binder) activateDiscovery() (warning string) {
 // beforeRun is pi's before_agent_start handler: the first prompt waits for
 // servers whose tools are declared, so they are declared in its first
 // request, but not indefinitely; every prompt lists the servers as they are
-// when it starts.
+// when it starts. When codemode wrote its section, which lists the namespaces
+// of the registered tools scripts can call and the pending namespaces, this one
+// lists only the other servers (failed, or waiting for a sign-in): taken before
+// waiting, as that section saw them. Without it every server is listed here.
 func (b *binder) beforeRun(ctx context.Context) {
+	var listed []string
+	if _, ok := b.sess.PromptSection(codemodeToolName); ok {
+		for _, d := range b.sess.AllTools() {
+			if d.Namespace != nil && (d.Exposure == coding.ToolExposureCodemode || d.Exposure == coding.ToolExposureDeferred) {
+				listed = append(listed, d.Namespace.Name)
+			}
+		}
+		for _, p := range b.sess.PendingNamespaces() {
+			listed = append(listed, p.Namespace().Name)
+		}
+	}
 	if !b.m.WaitForStartup(ctx) {
 		b.notify("MCP servers are still connecting; their tools become available once connected.")
 	}
 	// A connected server's demoted tools need codemode.
 	b.ensureDiscoveryActive()
-	b.sess.SetPromptSection(ServersSectionName, b.m.ServersSection())
+	b.sess.SetPromptSection(ServersSectionName, b.m.ServersSection(listed...))
 }
 
 // gate is pi's tool_call handler: a tool that reaches other tools waits for
-// the servers it may reach — a codemode script for the servers it names, or
-// for every server when it searches or enumerates tools, and tool_search for
-// every server; the resource tools wait for every server; a direct MCP call
-// waits for its own server, including a reconnect still closing its old
-// transport. Like pi, an abort ends the wait and the call goes on.
+// the servers it may reach — tool_search for every server; codemode reaches
+// none ahead, since a script's calls wait for connecting servers through
+// pending namespaces; the resource tools wait for every server; an MCP tool
+// call, also a script's, waits for its own server, including a reconnect still
+// closing its old transport. Like pi, an abort ends the wait and the call goes on.
 func (b *binder) gate(ctx context.Context, tool coding.ToolDefinition, args map[string]any) error {
 	if tool.ReachesTools != nil {
 		all, words := tool.ReachesTools(args)

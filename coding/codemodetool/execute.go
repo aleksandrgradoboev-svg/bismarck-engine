@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,11 +18,10 @@ import (
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/codemode"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding"
-	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding/toolsearch"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
-// The executor, ported from pi extensions/codemode/execute.ts (v1.2.0):
+// The executor, ported from pi extensions/codemode/execute.ts (v1.10.0):
 // one script runs in the codemode sandbox; nested calls go through the
 // session's tool pipeline (Session.ExecuteTool), so validation and the
 // before/after hooks apply as for direct calls. Only the script's output
@@ -44,6 +42,7 @@ const (
 type Session interface {
 	CallableTools() []agent.AgentTool
 	AllTools() []coding.ToolDefinition
+	PendingNamespaces() []*coding.PendingNamespace
 	ExecuteTool(ctx context.Context, parentToolCallID, name string, args map[string]any, onUpdate func(agent.AgentToolResult)) agent.AgentToolCallOutcome
 }
 
@@ -479,155 +478,6 @@ func truncateOutput(items ai.ContentList, maxTokens int64) (ai.ContentList, stri
 	return append(ai.ContentList{ai.TextContent{Text: text}}, images...), fullPath
 }
 
-// isNamespaceName reports whether query names the namespace: its name or one
-// of its aliases, as written or as the same script identifier.
-func isNamespaceName(namespace *coding.ToolNamespace, query string) bool {
-	queryID := codemode.Identifier(query)
-	for _, name := range append([]string{namespace.Name}, namespace.Aliases...) {
-		if name == query || codemode.Identifier(name) == queryID {
-			return true
-		}
-	}
-	return false
-}
-
-// spreadArgs decodes the arguments of a global called with spread arguments.
-func spreadArgs(raw json.RawMessage) []any {
-	var args []any
-	if raw != nil {
-		_ = json.Unmarshal(raw, &args)
-	}
-	return args
-}
-
-func isPositiveInteger(v any) bool {
-	n, ok := v.(float64)
-	return ok && !math.IsInf(n, 0) && n == math.Trunc(n) && n > 0
-}
-
-type searchEntry struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-type namespaceInfo struct {
-	Name         string   `json:"name"`
-	Description  string   `json:"description,omitempty"`
-	Instructions string   `json:"instructions,omitempty"`
-	Tools        []string `json:"tools"`
-}
-
-// discoveryGlobals are searchTools(), describeTool() and describeNamespace():
-// ranked search and lookup over the script's nested tools and their
-// namespaces.
-func discoveryGlobals(tools []agent.AgentTool, samples map[string]string, namespaceOf func(string) *coding.ToolNamespace) []codemode.Tool {
-	entry := func(name string) searchEntry {
-		return searchEntry{Name: codemode.Identifier(name), Description: samples[name]}
-	}
-	return []codemode.Tool{
-		{
-			Name:   "searchTools",
-			Spread: true,
-			Execute: func(_ context.Context, raw json.RawMessage) (any, error) {
-				args := spreadArgs(raw)
-				var query any
-				if len(args) > 0 {
-					query = args[0]
-				}
-				q, ok := query.(string)
-				if !ok {
-					return nil, errors.New("searchTools() expects a query string")
-				}
-				var opts map[string]any
-				if len(args) > 1 {
-					opts, _ = args[1].(map[string]any)
-				}
-				var limit any = float64(toolsearch.DefaultLimit)
-				if v, present := opts["limit"]; present && v != nil {
-					limit = v
-				}
-				if !isPositiveInteger(limit) {
-					return nil, errors.New("searchTools() limit must be a positive integer")
-				}
-				var namespace string
-				if v, present := opts["namespace"]; present && v != nil {
-					s, isString := v.(string)
-					if !isString {
-						return nil, errors.New("searchTools() namespace must be a string")
-					}
-					namespace = s
-				}
-				var documents []toolsearch.Document
-				for _, tool := range tools {
-					ns := namespaceOf(tool.Name)
-					if namespace != "" && (ns == nil || !isNamespaceName(ns, namespace)) {
-						continue
-					}
-					documents = append(documents, toolsearch.NewDocument(tool, ns))
-				}
-				matches := toolsearch.Ranker{NamesFirst: true}.Rank(q, documents, int(math.Min(limit.(float64), math.MaxInt32)))
-				out := make([]searchEntry, len(matches))
-				for i, m := range matches {
-					out[i] = entry(m.Name)
-				}
-				return out, nil
-			},
-		},
-		{
-			Name:   "describeTool",
-			Spread: true,
-			Execute: func(_ context.Context, raw json.RawMessage) (any, error) {
-				args := spreadArgs(raw)
-				var name any
-				if len(args) > 0 {
-					name = args[0]
-				}
-				n, ok := name.(string)
-				if !ok {
-					return nil, errors.New("describeTool() expects a tool name")
-				}
-				for _, tool := range tools {
-					if tool.Name == n || codemode.Identifier(tool.Name) == n {
-						return samples[tool.Name], nil
-					}
-				}
-				return nil, nil
-			},
-		},
-		{
-			Name:   "describeNamespace",
-			Spread: true,
-			Execute: func(_ context.Context, raw json.RawMessage) (any, error) {
-				args := spreadArgs(raw)
-				var name any
-				if len(args) > 0 {
-					name = args[0]
-				}
-				n, ok := name.(string)
-				if !ok {
-					return nil, errors.New("describeNamespace() expects a namespace name")
-				}
-				var found *coding.ToolNamespace
-				names := []string{}
-				for _, tool := range tools {
-					ns := namespaceOf(tool.Name)
-					if ns == nil || !isNamespaceName(ns, n) {
-						continue
-					}
-					if found == nil {
-						found = ns
-					}
-					names = append(names, codemode.Identifier(tool.Name))
-				}
-				if found == nil {
-					return nil, nil
-				}
-				return namespaceInfo{Name: found.Name, Description: found.Description, Instructions: found.Instructions, Tools: names}, nil
-			},
-		},
-	}
-}
-
 // execute runs one script (pi executeCodemode). Without a session scripts
 // cannot call tools.
 func execute(ctx context.Context, toolCallID string, params map[string]any, onUpdate agent.ToolUpdateFunc, session Session, store *Store, noticeNames []string) (agent.AgentToolResult, error) {
@@ -658,71 +508,70 @@ func execute(ctx context.Context, toolCallID string, params map[string]any, onUp
 	// Show the script as running before its first nested call.
 	publish()
 
+	rows := &nestedRows{
+		start: func(name string, raw json.RawMessage) *nestedRow {
+			row := &nestedRow{record: &NestedCall{ID: toolCallID + "/?", Name: name, Args: previewArgs(raw), Status: CallRunning}, startedAt: time.Now()}
+			mu.Lock()
+			calls = append(calls, row.record)
+			mu.Unlock()
+			publish()
+			return row
+		},
+		finish: func(row *nestedRow, status CallStatus, errText string) {
+			mu.Lock()
+			duration := float64(time.Since(row.startedAt).Nanoseconds()) / 1e6
+			row.record.DurationMs = &duration
+			row.record.Status = status
+			if errText != "" {
+				row.record.Error = utf16Truncate(errText, errorPreviewChars)
+			}
+			mu.Unlock()
+			publish()
+		},
+	}
+	rows.run = func(callCtx context.Context, row *nestedRow, tool agent.AgentTool, raw json.RawMessage) (any, error) {
+		mu.Lock()
+		row.record.Name = tool.Name
+		mu.Unlock()
+		args, err := scriptArguments(tool, raw)
+		if err != nil {
+			rows.finish(row, CallError, err.Error())
+			return nil, err
+		}
+		outcome := session.ExecuteTool(callCtx, toolCallID, tool.Name, args, nil)
+		found := noticesOf(noticeNames, tool.Name, outcome.Result)
+		mu.Lock()
+		row.record.ID = outcome.ToolCall.ID
+		notices = append(notices, found...)
+		mu.Unlock()
+		if outcome.IsError {
+			text := textOf(outcome.Result)
+			if text == "" {
+				text = fmt.Sprintf("Tool %q failed", tool.Name)
+			}
+			rows.finish(row, failedStatus(callCtx), text)
+		} else {
+			rows.finish(row, CallOK, "")
+		}
+		return toScriptValue(tool, outcome)
+	}
+
 	var callable []agent.AgentTool
-	guidelines := map[string][]string{}
-	namespaces := map[string]*coding.ToolNamespace{}
 	if session != nil {
 		callable = callableTools(session.CallableTools())
-		for _, d := range session.AllTools() {
-			guidelines[d.Tool.Name] = d.Tool.PromptGuidelines
-			namespaces[d.Tool.Name] = d.Namespace
-		}
-	}
-	samples := map[string]string{}
-	for _, tool := range callable {
-		samples[tool.Name] = codemode.RenderToolSample(Declaration(tool, guidelines[tool.Name]), 0)
 	}
 	sandboxTools := make([]codemode.Tool, 0, len(callable))
 	for _, tool := range callable {
 		sandboxTools = append(sandboxTools, codemode.Tool{
-			Name:        tool.Name,
-			Description: samples[tool.Name],
+			Name: tool.Name,
+			// ALL_TOOLS entries carry the declaration.
+			Description: codemode.RenderToolSample(Declaration(tool, tool.PromptGuidelines), 0),
 			Execute: func(callCtx context.Context, raw json.RawMessage) (any, error) {
-				record := &NestedCall{ID: toolCallID + "/?", Name: tool.Name, Args: previewArgs(raw), Status: CallRunning}
-				mu.Lock()
-				calls = append(calls, record)
-				mu.Unlock()
-				publish()
-				callStartedAt := time.Now()
-				finish := func(status CallStatus, errText string) {
-					mu.Lock()
-					duration := float64(time.Since(callStartedAt).Nanoseconds()) / 1e6
-					record.DurationMs = &duration
-					record.Status = status
-					if errText != "" {
-						record.Error = utf16Truncate(errText, errorPreviewChars)
-					}
-					mu.Unlock()
-					publish()
-				}
-				args, err := scriptArguments(tool, raw)
-				if err != nil {
-					finish(CallError, err.Error())
-					return nil, err
-				}
-				outcome := session.ExecuteTool(callCtx, toolCallID, tool.Name, args, nil)
-				found := noticesOf(noticeNames, tool.Name, outcome.Result)
-				mu.Lock()
-				record.ID = outcome.ToolCall.ID
-				notices = append(notices, found...)
-				mu.Unlock()
-				if outcome.IsError {
-					status := CallError
-					if callCtx.Err() != nil {
-						status = CallCancelled
-					}
-					text := textOf(outcome.Result)
-					if text == "" {
-						text = fmt.Sprintf("Tool %q failed", tool.Name)
-					}
-					finish(status, text)
-				} else {
-					finish(CallOK, "")
-				}
-				return toScriptValue(tool, outcome)
+				return rows.run(callCtx, rows.start(tool.Name, raw), tool, raw)
 			},
 		})
 	}
+	pending := newPendingCalls(session, rows)
 
 	timeout := time.Duration(-1)
 	if parsed.Options.TimeoutMs != nil {
@@ -734,7 +583,7 @@ func execute(ctx context.Context, toolCallID string, params map[string]any, onUp
 	}
 	sandbox, err := codemode.New(codemode.Options{
 		Tools:            sandboxTools,
-		Globals:          discoveryGlobals(callable, samples, func(name string) *coding.ToolNamespace { return namespaces[name] }),
+		Globals:          discoveryGlobals(session, callable, pending),
 		Timeout:          timeout,
 		MemoryLimitBytes: memoryLimitBytes,
 	})
@@ -757,7 +606,7 @@ func execute(ctx context.Context, toolCallID string, params map[string]any, onUp
 	}
 	result, err := func() (codemode.Result, error) {
 		defer sandbox.Close()
-		return sandbox.Execute(ctx, parsed.Code, codemode.ExecuteOptions{Store: values})
+		return sandbox.Execute(ctx, parsed.Code, codemode.ExecuteOptions{Store: values, PendingNamespaces: pending.names(), ExecutePending: pending.execute})
 	}()
 	if err != nil {
 		return agent.AgentToolResult{}, err
@@ -833,23 +682,6 @@ func execute(ctx context.Context, toolCallID string, params map[string]any, onUp
 	}, nil
 }
 
-// discoveryGlobalsPattern are the script globals that list or look up tools
-// and namespaces, which the script may then call by any name.
-var discoveryGlobalsPattern = regexp.MustCompile(`\b(searchTools|describeNamespace|describeTool|ALL_TOOLS)\b`)
-
-var scriptWords = regexp.MustCompile(`\w+`)
-
-// ScriptReach is the tools a script may call (pi getScriptReach, the codemode
-// tool's reachesTools): every tool when it uses a discovery global, else the
-// words of its source, so tools.mcp__docs__search and
-// tools["mcp__docs__" + name] both name the mcp__docs namespace.
-func ScriptReach(code string) (all bool, words []string) {
-	if discoveryGlobalsPattern.MatchString(code) {
-		return true, nil
-	}
-	return false, scriptWords.FindAllString(code, -1)
-}
-
 // Options configure the codemode tool.
 type Options struct {
 	// Session is where nested calls run; nil means scripts cannot call tools.
@@ -858,6 +690,10 @@ type Options struct {
 	// session (EntryLog); nil keeps none. A recorded session keeps them as
 	// codemode-store entries on its branch, and Store is not used.
 	Store *Store
+	// DocsPath is a file with a reference for scripts, named in the tool's
+	// description for the model to read when a script does not work as
+	// described; empty names none.
+	DocsPath string
 	// Loadout configures how the tool presents the loadout.
 	Loadout LoadoutOptions
 	// Notices names top-level fields of nested call results (a warning, a
@@ -869,16 +705,21 @@ type Options struct {
 
 // Definition is the codemode tool (pi createCodemodeToolDefinition plus
 // createCodemodeExtension): model-only — scripts must not start other
-// scripts — and registered inactive: activate it by name.
+// scripts — and registered inactive: activate it by name. While it is active,
+// every prompt lists the tools and namespaces scripts can call in the codemode
+// section, as they are when the prompt starts, pending namespaces
+// (Session.RegisterPendingNamespace) as connecting.
 func Definition(opts Options) coding.ToolDefinition {
 	inactive := false
 	notices := noticeFields(opts.Notices)
+	// The direct tools active when the last section was written; nil before the
+	// first. The session calls both hooks with its registry locked.
+	var listed map[string]bool
 	tool := agent.AgentTool{
 		Name:  ToolName,
 		Label: ToolName,
-		// Replaced with the declarations of the callable tools when the tool
-		// is activated.
-		Description:      Description(nil, DescriptionOptions{}),
+
+		Description:      Description(opts.DocsPath),
 		Parameters:       ai.Object(ai.Prop("code", ai.String("Raw JavaScript source."))),
 		PromptGuidelines: append([]string(nil), Guidelines...),
 		// Capable models write the script as raw text instead of a
@@ -895,11 +736,27 @@ func Definition(opts Options) coding.ToolDefinition {
 		PromptSnippet: Snippet,
 		Source:        "builtin",
 		PrepareLoadout: func(l coding.ToolLoadout) (coding.ToolLoadoutChanges, error) {
-			return PrepareLoadout(l, opts.Loadout), nil
+			return PrepareLoadout(l, opts.Loadout.mode(), listed), nil
 		},
-		ReachesTools: func(args map[string]any) (bool, []string) {
-			code, _ := args["code"].(string)
-			return ScriptReach(code)
+		PromptSection: func(l coding.ToolLoadout) string {
+			listed = map[string]bool{}
+			active := false
+			for _, t := range l.Declared {
+				if t.Name == ToolName {
+					active = true
+				}
+				if l.Exposure(t.Name) == coding.ToolExposureDirect {
+					listed[t.Name] = true
+				}
+			}
+			if !active {
+				return ""
+			}
+			return Section(l, opts.Loadout.mode(), opts.Loadout.inlineBudget())
 		},
+		DirectCallError: DirectCallError,
+		// A script waits for the tools it calls through pending namespaces
+		// itself, so nothing has to be registered before it starts.
+		ReachesTools: func(map[string]any) (bool, []string) { return false, nil },
 	}
 }

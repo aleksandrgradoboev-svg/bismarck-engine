@@ -1,0 +1,99 @@
+{
+  "source": "pi bd6ea5c9 extensions/codemode/tool.ts",
+  "description": "Run JavaScript in a sandbox: the input is the raw body of an async function (not JSON, no code fence). Tools are `await tools.<name>(args)`: the tools you are offered, and the tools and namespaces in the `codemode` section. Calls resolve to JSON values, or text for tools without an output type, and reject on failure, unless a tool with an output type resolves with a value reporting it (check its fields). Only what you `return` or `text()` comes back, so filter, join and count inside the script. The sandbox is plain JavaScript without Node or browser APIs (no `process`, `require`, `fs`, `fetch` or timers): reach files, commands and the network through tools.\nBefore first use, `return await api(...)` shows APIs: a namespace (signatures, or its tool names when it is large), tools by name (with their whole documentation), or `{ query: \"what you want to do\", namespace? }` to search. Ask for everything you need in one call; \"…\" marks text cut short.\nAlso: `console.log()`, `image(dataUrlOrImageBlock)`, `exit()`, `store(key, value)`/`load(key)` across calls, an optional first line `// @options: {\"max_output_tokens\": 10000, \"timeout_ms\": 60000}`.\nWhen a script does not work as described: codemode.md.",
+  "loadouts": {
+    "on": {
+      "section": "Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__docs\n- mcp__github: GitHub server",
+      "descriptions": {
+        "shell": "Run a shell command.\nSecond line.\n\nCodemode: `tools.shell(args)` resolves to `{ output, exit_code, meta?: { took, host? } }`.",
+        "my-tool": "A tool with a dash.\n\nCodemode: `tools.my_tool(args)` resolves to `Array<string>`."
+      },
+      "hiddenDeclarations": [],
+      "directCallErrors": {
+        "read_notes": null,
+        "mcp__docs__search": "Tool mcp__docs__search is not available as a direct tool call: call it from a codemode script, as `await tools.mcp__docs__search(args)`",
+        "absent": null,
+        "codemode": null,
+        "my-tool": null
+      }
+    },
+    "onBudget": {
+      "section": "Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__docs\n\n### `mcp__docs__search`\nSearch docs.\n\n- Prefer exact phrases.\n- Quote names.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__search(args: {\n  limit?: number;\n  // What to find\n  query: string;\n}): Promise<string>; };\n```\n\n- mcp__github: GitHub server",
+      "descriptions": {},
+      "hiddenDeclarations": [],
+      "directCallErrors": {
+        "read_notes": null,
+        "mcp__docs__search": "Tool mcp__docs__search is not available as a direct tool call: call it from a codemode script, as `await tools.mcp__docs__search(args)`",
+        "absent": null,
+        "codemode": null,
+        "my-tool": null
+      }
+    },
+    "onLargeBudget": {
+      "section": "Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__docs\n\n### `mcp__docs__search`\nSearch docs.\n\n- Prefer exact phrases.\n- Quote names.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__search(args: {\n  limit?: number;\n  // What to find\n  query: string;\n}): Promise<string>; };\n```\n\n\n### `mcp__docs__long`\nLong Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__long(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- mcp__github: GitHub server",
+      "descriptions": {},
+      "hiddenDeclarations": [],
+      "directCallErrors": {
+        "read_notes": null,
+        "mcp__docs__search": "Tool mcp__docs__search is not available as a direct tool call: call it from a codemode script, as `await tools.mcp__docs__search(args)`",
+        "absent": null,
+        "codemode": null,
+        "my-tool": null
+      }
+    },
+    "onPending": {
+      "section": "Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__docs\n- mcp__github: GitHub server\n- mcp__lab (connecting: its tools are not listed yet; a call to one by name waits for it): Lab tools",
+      "descriptions": {},
+      "hiddenDeclarations": [],
+      "directCallErrors": {
+        "read_notes": null,
+        "mcp__docs__search": "Tool mcp__docs__search is not available as a direct tool call: call it from a codemode script, as `await tools.mcp__docs__search(args)`",
+        "absent": null,
+        "codemode": null,
+        "my-tool": null
+      }
+    },
+    "only": {
+      "section": "\n### `read_notes`\nRead notes.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read_notes(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `shell`\nRun a shell command.\nSecond line.\n\n- Use for builds.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { shell(args: { command: string; }): Promise<{ exit_code: number; meta?: { host?: string; took: number; }; output: string; }>; };\n```\n\n\n### `my_tool` (`my-tool`)\nA tool with a dash.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { my_tool(args: { x?: string; }): Promise<Array<string>>; };\n```\n\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__docs\n- mcp__github: GitHub server",
+      "descriptions": {},
+      "hiddenDeclarations": [
+        "read_notes",
+        "shell",
+        "my-tool"
+      ],
+      "directCallErrors": {
+        "read_notes": null,
+        "mcp__docs__search": "Tool mcp__docs__search is not available as a direct tool call: call it from a codemode script, as `await tools.mcp__docs__search(args)`",
+        "absent": null,
+        "codemode": null,
+        "my-tool": null
+      }
+    },
+    "onlyListed": {
+      "section": "\n### `read_notes`\nRead notes.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read_notes(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `shell`\nRun a shell command.\nSecond line.\n\n- Use for builds.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { shell(args: { command: string; }): Promise<{ exit_code: number; meta?: { host?: string; took: number; }; output: string; }>; };\n```\n\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__docs\n\n### `mcp__docs__search`\nSearch docs.\n\n- Prefer exact phrases.\n- Quote names.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__search(args: {\n  limit?: number;\n  // What to find\n  query: string;\n}): Promise<string>; };\n```\n\n- mcp__github: GitHub server",
+      "descriptions": {},
+      "hiddenDeclarations": [
+        "shell"
+      ],
+      "directCallErrors": {
+        "read_notes": null,
+        "mcp__docs__search": "Tool mcp__docs__search is not available as a direct tool call: call it from a codemode script, as `await tools.mcp__docs__search(args)`",
+        "absent": null,
+        "codemode": null,
+        "my-tool": null
+      }
+    },
+    "onlyNoneListed": {
+      "section": "\n### `shell`\nRun a shell command.\nSecond line.\n\n- Use for builds.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { shell(args: { command: string; }): Promise<{ exit_code: number; meta?: { host?: string; took: number; }; output: string; }>; };\n```\n\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__docs\n- mcp__github: GitHub server",
+      "descriptions": {},
+      "hiddenDeclarations": [],
+      "directCallErrors": {
+        "read_notes": null,
+        "mcp__docs__search": "Tool mcp__docs__search is not available as a direct tool call: call it from a codemode script, as `await tools.mcp__docs__search(args)`",
+        "absent": null,
+        "codemode": null,
+        "my-tool": null
+      }
+    }
+  }
+}
