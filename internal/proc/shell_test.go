@@ -4,10 +4,12 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Beyond pi: WinNormalize and WinJoin stand in for node's path.win32 on any
@@ -228,4 +230,23 @@ func TestCacheShell(t *testing.T) {
 	resolve = cacheShell(lookup, exists, false)
 	check("not cached off Windows", resolve, nil, 1)
 	check("not cached off Windows", resolve, nil, 2)
+}
+
+// Git for Windows has a wrapper on PATH: the git it starts keeps the output
+// open when only the wrapper is killed.
+func TestGitShellPathEndsAtItsLimit(t *testing.T) {
+	git, script := filepath.Join(t.TempDir(), "git"), "#!/bin/sh\nsleep 20\ntrue\n"
+	if runtime.GOOS == "windows" {
+		git, script = git+".bat", "@ping -n 20 127.0.0.1\r\n"
+	}
+	if err := os.WriteFile(git, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Now()
+	if got := gitShellPath(git, 300*time.Millisecond); got != "" {
+		t.Errorf("gitShellPath = %q", got)
+	}
+	if took := time.Since(startedAt); took > 10*time.Second {
+		t.Errorf("took %v", took)
+	}
 }

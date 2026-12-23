@@ -32,6 +32,9 @@ func KillProcessTree(cmd *exec.Cmd) error {
 // (see proc_unix.go).
 func KillShellProcessTree(cmd *exec.Cmd) error { return KillProcessTree(cmd) }
 
+// GroupLeft is always false on Windows (see KillExitedGroup).
+func GroupLeft(*exec.Cmd) bool { return false }
+
 // KillExitedGroup does nothing on Windows: the children of a process that is
 // gone cannot be found by its id, which may already be another process's.
 func KillExitedGroup(*exec.Cmd) {}

@@ -275,7 +275,7 @@ Differences from pi found on the way:
 Compared with pi's own accumulator at `bd6ea5c9`, run in node: 6,000 random outputs give the same
 text, counts and script output; the capture in `coding/testdata/fulloutput` moves to that commit with
 five more rows. The exit codes are pi's table run in PowerShell 5.1 and 7.
-49 mutants, five of them on Linux only; the gaps they showed in the tests are closed.
+53 mutants, nine of them on Linux only; the gaps they showed in the tests are closed.
 
 Gate: `gofmt`, `go vet ./...` for both systems, `go test ./...`; `go test -race` on the shell tests;
 the tests of `coding`, `durable/tools`, `durable/env` and `internal/proc` built for linux and run

@@ -1079,8 +1079,11 @@ func runBashCommand(ctx context.Context, cmd *exec.Cmd, w io.Writer) (exited *ti
 	defer timer.Stop()
 	done := ctx.Done()
 	var giveUp <-chan time.Time
+	groupLeft := true
 drain:
 	for {
+		// Once empty, the group's id may become another group's.
+		groupLeft = groupLeft && proc.GroupLeft(cmd)
 		select {
 		case <-readDone:
 			break drain
@@ -1104,7 +1107,7 @@ drain:
 			// left the group is not killed either; pi goes on reading those
 			// until they pause, here the call ends.
 			done = nil
-			if exited != nil {
+			if groupLeft {
 				proc.KillExitedGroup(cmd)
 			}
 			giveUp = time.After(bashKilledDrainLimit)

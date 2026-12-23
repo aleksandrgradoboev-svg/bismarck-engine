@@ -2,7 +2,9 @@ package coding
 
 import (
 	"context"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/proc"
 )
 
 // pi's output-file-failures.test.ts (upstream 943a99e3 and 8209929f, #10585),
@@ -284,5 +288,28 @@ func TestBashTimeoutKillsWhatTheShellLeftBehind(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if after := size(); after != before {
 		t.Errorf("the background process still runs: %d marks, then %d", before/2, after/2)
+	}
+}
+
+// An abort between the shell's exit and the drain finds exec no longer
+// watching the context, so the drain has to kill the background processes.
+func TestDrainKillsLeftoversOfAnAbortAtTheExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot find them once the shell is gone")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Made without ctx: exec kills nothing.
+	cmd := exec.Command("sh", "-c", "(trap '' PIPE; while true; do echo tick; sleep 0.02; done) & exit 0")
+	setProcessGroup(cmd)
+	exited, err := runBashCommand(ctx, cmd, io.Discard)
+	if exited != nil || err != nil {
+		t.Fatalf("runBashCommand = %v, %v", exited, err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); proc.GroupLeft(cmd); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			proc.KillExitedGroup(cmd)
+			t.Fatal("the background process still runs")
+		}
 	}
 }

@@ -37,8 +37,16 @@ func KillShellProcessTree(cmd *exec.Cmd) error {
 	return killProcessTree(cmd, runtime.GOOS == "darwin")
 }
 
+// GroupLeft reports whether the process group of a command that was waited for
+// still has members. While it has, the system gives its id to no other group.
+func GroupLeft(cmd *exec.Cmd) bool {
+	return syscall.Kill(-cmd.Process.Pid, 0) != syscall.ESRCH
+}
+
 // KillExitedGroup kills what is left of the process group of a command that
 // was waited for: background processes keep the group after its leader is gone.
+// Call it only while GroupLeft has been true ever since the wait: the id of an
+// empty group may already be another's.
 func KillExitedGroup(cmd *exec.Cmd) { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 func killProcessTree(cmd *exec.Cmd, stopFirst bool) error {

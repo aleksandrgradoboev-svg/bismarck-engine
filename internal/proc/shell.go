@@ -204,7 +204,7 @@ func ResolveShell(custom string, exists func(string) bool, hint string) (Shell, 
 		windows:      runtime.GOOS == "windows",
 		exists:       exists,
 		lookPath:     exec.LookPath,
-		gitShellPath: gitShellPath,
+		gitShellPath: func(git string) string { return gitShellPath(git, 5*time.Second) },
 	}.resolve(custom, hint)
 }
 
@@ -305,10 +305,16 @@ func (h shellHost) gitBash() string {
 	return ""
 }
 
-func gitShellPath(git string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func gitShellPath(git string, limit time.Duration) string {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, git, "var", "GIT_SHELL_PATH").Output()
+	cmd := exec.CommandContext(ctx, git, "var", "GIT_SHELL_PATH")
+	// Git for Windows has a wrapper on PATH that runs the real git, which
+	// would keep the output open after the wrapper alone was killed.
+	SetProcessGroup(cmd)
+	cmd.Cancel = func() error { return KillProcessTree(cmd) }
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
