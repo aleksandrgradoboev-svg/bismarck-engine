@@ -3,6 +3,7 @@ package providers
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
@@ -49,8 +50,35 @@ func isStructuredSchema(schema *ai.Schema) bool {
 	if schema == nil {
 		return false
 	}
-	return schema.Type == "object" || schema.Type == "array" ||
-		schema.Properties != nil || schema.Items != nil
+	types := schemaTypes(schema)
+	return slices.Contains(types, "object") || slices.Contains(types, "array") ||
+		hasKeyword(schema, "properties", schema.Properties != nil) || hasKeyword(schema, "items", schema.Items != nil)
+}
+
+// hasKeyword reports whether a schema has a modeled keyword: in its field, or
+// in Extra when the field cannot hold the value.
+func hasKeyword(schema *ai.Schema, key string, inField bool) bool {
+	_, kept := schema.Extra[key]
+	return inField || kept
+}
+
+// schemaTypes are the names in a schema's "type", which ai.Schema keeps in
+// Extra when it is a list other than [type, "null"].
+func schemaTypes(schema *ai.Schema) []string {
+	var types []string
+	if schema.Type != "" {
+		types = append(types, schema.Type)
+	}
+	if schema.Nullable {
+		types = append(types, "null")
+	}
+	list, _ := schema.Extra["type"].([]any)
+	for _, t := range list {
+		if name, ok := t.(string); ok {
+			types = append(types, name)
+		}
+	}
+	return types
 }
 
 // schemaAllowsNull reports whether a schema accepts null (port of
@@ -60,7 +88,7 @@ func schemaAllowsNull(schema *ai.Schema) bool {
 	if schema == nil {
 		return false
 	}
-	if schema.Type == "null" || schema.Nullable {
+	if slices.Contains(schemaTypes(schema), "null") {
 		return true
 	}
 	if schema.HasConst && schema.Const == nil {
@@ -91,22 +119,12 @@ type unsupportedStrictSchemaKeywordCheck func(key string, value any) bool
 // to {anyOf:[property,{type:"null"}]} so the model can still omit it by
 // sampling null.
 func makeJSONSchemaNodeStrict(schema *ai.Schema, isUnsupportedKeyword unsupportedStrictSchemaKeywordCheck) error {
-	if schema == nil {
-		// pi hits this for boolean (and null) schema nodes; ai.Schema can only
-		// represent those as nil pointers.
+	if schema == nil || schema.Bool != nil {
 		return &unsupportedStrictJSONSchemaError{"boolean schemas are unsupported"}
 	}
 	for _, key := range unsupportedStrictSchemaKeys {
-		var present bool
-		switch key {
-		case "allOf":
-			present = schema.AllOf != nil
-		case "oneOf":
-			present = schema.OneOf != nil
-		default:
-			_, present = schema.Extra[key]
-		}
-		if present {
+		inField := (key == "allOf" && schema.AllOf != nil) || (key == "oneOf" && schema.OneOf != nil)
+		if hasKeyword(schema, key, inField) {
 			return &unsupportedStrictJSONSchemaError{key + " schemas are unsupported"}
 		}
 	}
@@ -124,11 +142,11 @@ func makeJSONSchemaNodeStrict(schema *ai.Schema, isUnsupportedKeyword unsupporte
 
 	// OpenAI strict mode rejects nodes without a type; a bare enum counts as
 	// typed, a bare const does not (pi 406e719a6).
-	if schema.Type == "" && schema.AnyOf == nil && schema.Enum == nil {
+	if !hasKeyword(schema, "type", schema.Type != "") && !hasKeyword(schema, "anyOf", schema.AnyOf != nil) && !hasKeyword(schema, "enum", schema.Enum != nil) {
 		return &unsupportedStrictJSONSchemaError{"schemas without a type are unsupported"}
 	}
 
-	if schema.AnyOf != nil {
+	if hasKeyword(schema, "anyOf", schema.AnyOf != nil) {
 		if len(schema.AnyOf) == 0 {
 			return &unsupportedStrictJSONSchemaError{"anyOf must contain at least one schema"}
 		}
@@ -142,9 +160,10 @@ func makeJSONSchemaNodeStrict(schema *ai.Schema, isUnsupportedKeyword unsupporte
 		}
 	}
 
-	if schema.Items != nil {
-		// pi rejects tuple-form items ("tuple schemas are unsupported"), which
-		// ai.Schema cannot represent; Items is always a single schema.
+	if _, tuple := schema.Extra["items"].([]any); tuple {
+		return &unsupportedStrictJSONSchemaError{"tuple schemas are unsupported"}
+	}
+	if hasKeyword(schema, "items", schema.Items != nil) {
 		if err := makeJSONSchemaNodeStrict(schema.Items, isUnsupportedKeyword); err != nil {
 			return err
 		}
@@ -153,18 +172,21 @@ func makeJSONSchemaNodeStrict(schema *ai.Schema, isUnsupportedKeyword unsupporte
 	// pi compares the serialized type, so a nullable object (["object","null"])
 	// is NOT an object schema here.
 	isObjectSchema := schema.Type == "object" && !schema.Nullable
-	if schema.Properties != nil && !isObjectSchema {
+	if hasKeyword(schema, "properties", schema.Properties != nil) && !isObjectSchema {
 		return &unsupportedStrictJSONSchemaError{"properties require type object"}
 	}
 	if !isObjectSchema {
 		return nil
 	}
-	if schema.AdditionalSchema != nil || (schema.AdditionalAllowed != nil && *schema.AdditionalAllowed) {
+	if hasKeyword(schema, "additionalProperties", schema.AdditionalSchema != nil || (schema.AdditionalAllowed != nil && *schema.AdditionalAllowed)) {
 		return &unsupportedStrictJSONSchemaError{"schema-valued or true additionalProperties is unsupported"}
 	}
-	// pi's "object properties must be a schema map" / "object required must be
-	// a string array" shape checks have no Go equivalents: Properties and
-	// Required are typed.
+	if hasKeyword(schema, "properties", false) {
+		return &unsupportedStrictJSONSchemaError{"object properties must be a schema map"}
+	}
+	if hasKeyword(schema, "required", false) {
+		return &unsupportedStrictJSONSchemaError{"object required must be a string array"}
+	}
 
 	propertyNames := schema.OrderedProperties()
 	required := make(map[string]bool, len(schema.Required))

@@ -1,22 +1,16 @@
 package ai
 
 import (
+	"bytes"
 	"encoding/json"
-	"fmt"
 	"iter"
-	"math"
-	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
-	"sync"
-
-	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
 // Schema is a JSON Schema node used for tool parameters. It is the Go analogue
-// of pi's TypeBox schemas: it serializes to standard JSON Schema for providers
+// of pi's JSON Schema objects (TypeBox's or pi-schema's): it serializes to standard JSON Schema for providers
 // and supports coercion + validation of decoded tool-call arguments.
 //
 // Property order is preserved (PropertyOrder) so serialization is deterministic,
@@ -55,9 +49,13 @@ type Schema struct {
 	AllOf    []*Schema
 	// Extra holds passthrough keywords not modeled above, and modeled ones
 	// whose value the typed field cannot hold ("minItems": 1.5, "format": 5,
-	// "minimum": null), so they reach the wire and the strict-mode keyword
-	// checks as pi sends them instead of being dropped.
+	// "minimum": null, "type": ["string", "number"]), so they reach the wire and the strict-mode keyword
+	// checks as pi sends them instead of being dropped. Objects a decoded
+	// schema holds here are OrderedObject.
 	Extra map[string]any
+	// Bool makes this a boolean schema: true accepts every value, false none.
+	// The other fields are then ignored.
+	Bool *bool
 	// KeywordOrder is the order the keywords serialize in. UnmarshalJSON
 	// records the source's, and the builders record TypeBox's, so a schema
 	// reaches the wire in the order pi sends it. Keywords present but not
@@ -195,7 +193,7 @@ func (s *Schema) defaultKeywords() []schemaKeyword {
 	if s.Items != nil {
 		add("items", s.Items)
 	}
-	if len(s.Enum) > 0 {
+	if s.Enum != nil {
 		add("enum", s.Enum)
 	}
 	if s.HasConst {
@@ -239,13 +237,13 @@ func (s *Schema) defaultKeywords() []schemaKeyword {
 	if s.Format != "" {
 		add("format", s.Format)
 	}
-	if len(s.AnyOf) > 0 {
+	if s.AnyOf != nil {
 		add("anyOf", s.AnyOf)
 	}
-	if len(s.OneOf) > 0 {
+	if s.OneOf != nil {
 		add("oneOf", s.OneOf)
 	}
-	if len(s.AllOf) > 0 {
+	if s.AllOf != nil {
 		add("allOf", s.AllOf)
 	}
 	for _, k := range sortedKeys(s.Extra) {
@@ -281,6 +279,9 @@ func (p orderedProperties) MarshalJSON() ([]byte, error) {
 // MarshalJSON renders the schema as standard JSON Schema, keywords in
 // Keywords order.
 func (s *Schema) MarshalJSON() ([]byte, error) {
+	if s.Bool != nil {
+		return json.Marshal(*s.Bool)
+	}
 	var b strings.Builder
 	b.WriteByte('{')
 	first := true
@@ -302,8 +303,6 @@ func (s *Schema) MarshalJSON() ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// UnmarshalJSON decodes a JSON Schema object into a Schema, preserving property
-// order from the source bytes.
 // OrderedProperties returns an object schema's property names in the order
 // they serialize, the way pi reads them with Object.keys(properties): JS
 // insertion order is PropertyOrder, with a sorted fallback when no order was
@@ -324,7 +323,14 @@ func (s *Schema) OrderedProperties() []string {
 	return names
 }
 
+// UnmarshalJSON decodes a JSON Schema, an object or a boolean, preserving the
+// order of its keywords and properties.
 func (s *Schema) UnmarshalJSON(data []byte) error {
+	if text := string(bytes.TrimSpace(data)); text == "true" || text == "false" {
+		accept := text == "true"
+		*s = Schema{Bool: &accept}
+		return nil
+	}
 	var generic map[string]json.RawMessage
 	if err := json.Unmarshal(data, &generic); err != nil {
 		return err
@@ -334,9 +340,7 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 	// keep stores a modeled keyword whose value the typed field cannot hold
 	// in Extra, so it is neither dropped nor read as a zero value.
 	keep := func(key string, raw json.RawMessage) {
-		var v any
-		_ = json.Unmarshal(raw, &v) // an overflowing number stays nil: JSON.stringify(Infinity) is null
-		s.Extra[key] = v
+		s.Extra[key], _ = parseOrdered(raw)
 	}
 	for key, raw := range generic {
 		isNull := string(raw) == "null"
@@ -348,29 +352,30 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 				break
 			}
 			var multi []string
-			if err := json.Unmarshal(raw, &multi); err == nil {
-				for _, t := range multi {
-					if t == "null" {
-						s.Nullable = true
-					} else {
-						s.Type = t
-					}
-				}
+			if json.Unmarshal(raw, &multi) == nil && len(multi) == 2 && multi[0] != "null" && multi[1] == "null" {
+				s.Type, s.Nullable = multi[0], true
+				break
 			}
+			// Any other list of types, for one ["string", "number"].
+			keep(key, raw)
 		case "description":
 			_ = json.Unmarshal(raw, &s.Description)
 		case "properties":
 			var props map[string]*Schema
-			if err := json.Unmarshal(raw, &props); err != nil {
-				return err
+			if json.Unmarshal(raw, &props) != nil || isNull {
+				keep(key, raw) // not a map of schemas: PHP servers send []
+				break
 			}
 			s.Properties = props
 			s.PropertyOrder = jsonObjectKeyOrder(raw)
 		case "required":
-			_ = json.Unmarshal(raw, &s.Required)
+			if json.Unmarshal(raw, &s.Required) != nil {
+				s.Required = nil
+				keep(key, raw)
+			}
 		case "items":
 			var it Schema
-			if err := json.Unmarshal(raw, &it); err == nil {
+			if err := json.Unmarshal(raw, &it); err == nil && !isNull {
 				s.Items = &it
 			} else {
 				// The tuple form (an array of schemas) and any other value
@@ -378,17 +383,22 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 				keep(key, raw)
 			}
 		case "enum":
-			_ = json.Unmarshal(raw, &s.Enum)
-		case "default":
-			_ = json.Unmarshal(raw, &s.Default)
-		case "additionalProperties":
-			var b bool
-			if err := json.Unmarshal(raw, &b); err == nil {
-				s.AdditionalAllowed = &b
-				break
+			if v, _ := parseOrdered(raw); v != nil {
+				var isList bool
+				if s.Enum, isList = v.([]any); !isList {
+					keep(key, raw)
+				}
 			}
+		case "default":
+			s.Default, _ = parseOrdered(raw)
+		case "additionalProperties":
 			var sub Schema
-			if err := json.Unmarshal(raw, &sub); err == nil {
+			switch err := json.Unmarshal(raw, &sub); {
+			case err != nil || isNull:
+				keep(key, raw)
+			case sub.Bool != nil:
+				s.AdditionalAllowed = sub.Bool
+			default:
 				s.AdditionalSchema = &sub
 			}
 		case "minimum":
@@ -442,7 +452,7 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 				keep(key, raw)
 			}
 		case "const":
-			_ = json.Unmarshal(raw, &s.Const)
+			s.Const, _ = parseOrdered(raw)
 			s.HasConst = true
 		case "format":
 			if json.Unmarshal(raw, &s.Format) != nil || s.Format == "" {
@@ -450,15 +460,22 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 				keep(key, raw)
 			}
 		case "anyOf":
-			_ = json.Unmarshal(raw, &s.AnyOf)
+			if json.Unmarshal(raw, &s.AnyOf) != nil {
+				s.AnyOf = nil
+				keep(key, raw)
+			}
 		case "oneOf":
-			_ = json.Unmarshal(raw, &s.OneOf)
+			if json.Unmarshal(raw, &s.OneOf) != nil {
+				s.OneOf = nil
+				keep(key, raw)
+			}
 		case "allOf":
-			_ = json.Unmarshal(raw, &s.AllOf)
+			if json.Unmarshal(raw, &s.AllOf) != nil {
+				s.AllOf = nil
+				keep(key, raw)
+			}
 		default:
-			var v any
-			_ = json.Unmarshal(raw, &v)
-			s.Extra[key] = v
+			keep(key, raw)
 		}
 	}
 	if len(s.Extra) == 0 {
@@ -507,6 +524,7 @@ func (s *Schema) Clone() *Schema {
 	cp.MinItems = clonePtr(s.MinItems)
 	cp.MaxItems = clonePtr(s.MaxItems)
 	cp.Const = deepCopy(s.Const)
+	cp.Bool = clonePtr(s.Bool)
 	cp.AnyOf = cloneSchemas(s.AnyOf)
 	cp.OneOf = cloneSchemas(s.OneOf)
 	cp.AllOf = cloneSchemas(s.AllOf)
@@ -615,636 +633,4 @@ func skipValue(dec *json.Decoder) error {
 		}
 	}
 	return nil
-}
-
-// ---------------------------------------------------------------------------
-// Coercion + validation (port of validation.ts)
-// ---------------------------------------------------------------------------
-
-func (s *Schema) schemaTypes() []string {
-	if s.Type == "" {
-		return nil
-	}
-	if s.Nullable {
-		return []string{s.Type, "null"}
-	}
-	return []string{s.Type}
-}
-
-func matchesJSONType(value any, typ string) bool {
-	switch typ {
-	case "number":
-		// TypeBox's number guard is Number.isFinite: NaN/±Inf are not numbers.
-		f, ok := toFloat(value)
-		return ok && !math.IsNaN(f) && !math.IsInf(f, 0)
-	case "integer":
-		// Number.isInteger: finite and integral.
-		f, ok := toFloat(value)
-		return ok && !math.IsNaN(f) && !math.IsInf(f, 0) && f == math.Trunc(f)
-	case "boolean":
-		_, ok := value.(bool)
-		return ok
-	case "string":
-		_, ok := value.(string)
-		return ok
-	case "null":
-		return value == nil
-	case "array":
-		_, ok := value.([]any)
-		return ok
-	case "object":
-		_, ok := value.(map[string]any)
-		return ok
-	default:
-		return false
-	}
-}
-
-func toFloat(value any) (float64, bool) {
-	switch v := value.(type) {
-	case float64:
-		return v, true
-	case float32:
-		return float64(v), true
-	case int:
-		return float64(v), true
-	case int64:
-		return float64(v), true
-	case json.Number:
-		f, err := v.Float64()
-		return f, err == nil
-	default:
-		return 0, false
-	}
-}
-
-// jsNumber is jstext.StringToNumber with NaN reported as ok=false. Note ok=true
-// may still yield ±Inf ("Infinity", "1e1000"); callers gate with
-// Number.isFinite/isInteger semantics.
-func jsNumber(value string) (float64, bool) {
-	f := jstext.StringToNumber(value)
-	return f, !math.IsNaN(f)
-}
-
-func coercePrimitiveByType(value any, typ string) any {
-	switch typ {
-	case "number":
-		if value == nil {
-			return float64(0)
-		}
-		// pi (validation.ts:88-92): Number(value) gated by Number.isFinite, with
-		// a value.trim() !== "" guard ("" / whitespace would coerce to 0).
-		if str, ok := value.(string); ok && jstext.Trim(str) != "" {
-			if parsed, ok := jsNumber(str); ok && !math.IsInf(parsed, 0) {
-				return parsed
-			}
-		}
-		if b, ok := value.(bool); ok {
-			if b {
-				return float64(1)
-			}
-			return float64(0)
-		}
-		return value
-	case "integer":
-		if value == nil {
-			return float64(0)
-		}
-		// pi (validation.ts:97-101): Number(value) gated by Number.isInteger.
-		if str, ok := value.(string); ok && jstext.Trim(str) != "" {
-			if parsed, ok := jsNumber(str); ok && !math.IsInf(parsed, 0) && parsed == math.Trunc(parsed) {
-				return parsed
-			}
-		}
-		if b, ok := value.(bool); ok {
-			if b {
-				return float64(1)
-			}
-			return float64(0)
-		}
-		return value
-	case "boolean":
-		if value == nil {
-			return false
-		}
-		if str, ok := value.(string); ok {
-			if str == "true" {
-				return true
-			}
-			if str == "false" {
-				return false
-			}
-		}
-		if f, ok := toFloat(value); ok {
-			if f == 1 {
-				return true
-			}
-			if f == 0 {
-				return false
-			}
-		}
-		return value
-	case "string":
-		if value == nil {
-			return ""
-		}
-		// pi validation.ts:135-136 uses String(value).
-		switch v := value.(type) {
-		case float64:
-			return jstext.NumberToString(v)
-		case bool:
-			return strconv.FormatBool(v)
-		}
-		return value
-	case "null":
-		if value == "" || value == float64(0) || value == false {
-			return nil
-		}
-		return value
-	default:
-		return value
-	}
-}
-
-// Coerce applies JSON-schema-directed coercion to a decoded value, returning a
-// possibly-new value (mirrors coerceWithJsonSchema).
-func (s *Schema) Coerce(value any) any {
-	next := value
-
-	for _, nested := range s.AllOf {
-		next = nested.Coerce(next)
-	}
-	if len(s.AnyOf) > 0 {
-		next = coerceWithUnion(next, s.AnyOf)
-	}
-	if len(s.OneOf) > 0 {
-		next = coerceWithUnion(next, s.OneOf)
-	}
-
-	types := s.schemaTypes()
-	matchesUnionMember := false
-	if len(types) > 1 {
-		for _, t := range types {
-			if matchesJSONType(next, t) {
-				matchesUnionMember = true
-				break
-			}
-		}
-	}
-	if len(types) > 0 && !matchesUnionMember {
-		for _, t := range types {
-			candidate := coercePrimitiveByType(next, t)
-			if !valueEqual(candidate, next) {
-				next = candidate
-				break
-			}
-		}
-	}
-
-	if containsStr(types, "object") {
-		if obj, ok := next.(map[string]any); ok {
-			s.coerceObject(obj)
-		}
-	}
-	if containsStr(types, "array") {
-		if arr, ok := next.([]any); ok {
-			s.coerceArray(arr)
-		}
-	}
-	return next
-}
-
-func (s *Schema) coerceObject(value map[string]any) {
-	defined := map[string]bool{}
-	for name, propSchema := range s.Properties {
-		defined[name] = true
-		if v, ok := value[name]; ok {
-			value[name] = propSchema.Coerce(v)
-		}
-	}
-	if s.AdditionalSchema != nil {
-		for key, v := range value {
-			if defined[key] {
-				continue
-			}
-			value[key] = s.AdditionalSchema.Coerce(v)
-		}
-	}
-}
-
-func (s *Schema) coerceArray(value []any) {
-	// Tuple items coerce by position. pi coerces by neither prefixItems nor
-	// additionalItems, and a single-schema items applies to every position,
-	// the prefix's included (applySchemaArrayCoercion).
-	if tuple, ok := s.tupleItems(); ok {
-		for i := range value {
-			if i < len(tuple) && tuple[i] != nil {
-				value[i] = tuple[i].Coerce(value[i])
-			}
-		}
-		return
-	}
-	if s.Items == nil {
-		return
-	}
-	for i := range value {
-		value[i] = s.Items.Coerce(value[i])
-	}
-}
-
-// tupleItems returns the per-position schemas of the tuple form of "items"
-// (an array of schemas, kept in Extra) as pi's own walkers read it
-// (applySchemaArrayCoercion, normalizeOptionalNulls): any array counts, and a
-// position that is not a schema object is nil, its element left alone.
-func (s *Schema) tupleItems() ([]*Schema, bool) {
-	list, ok := s.Extra["items"].([]any)
-	if !ok {
-		return nil, false
-	}
-	tuple := make([]*Schema, len(list))
-	for i, element := range list {
-		if obj, ok := element.(map[string]any); ok {
-			tuple[i] = extraSchema(obj)
-		}
-	}
-	return tuple, true
-}
-
-// extraSchema decodes a schema object held in Extra.
-func extraSchema(obj map[string]any) *Schema {
-	raw, _ := json.Marshal(obj)
-	var s Schema
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return &Schema{}
-	}
-	return &s
-}
-
-// subschema is a schema as TypeBox's IsSchema accepts one: an object, or a
-// boolean schema (true accepts every value, false none), which *Schema cannot
-// hold. The positional array keywords — tuple "items", "prefixItems",
-// "additionalItems" — travel in Extra and are read into these to validate.
-type subschema struct {
-	schema *Schema // nil for a boolean schema
-	accept bool    // a boolean schema's value
-}
-
-func extraSubschema(value any) (subschema, bool) {
-	switch v := value.(type) {
-	case bool:
-		return subschema{accept: v}, true
-	case map[string]any:
-		return subschema{schema: extraSchema(v)}, true
-	}
-	return subschema{}, false
-}
-
-// extraSubschemas reads an array of schemas; TypeBox ignores the keyword
-// unless every element is one.
-func extraSubschemas(value any) ([]subschema, bool) {
-	list, ok := value.([]any)
-	if !ok {
-		return nil, false
-	}
-	subs := make([]subschema, len(list))
-	for i, element := range list {
-		if subs[i], ok = extraSubschema(element); !ok {
-			return nil, false
-		}
-	}
-	return subs, true
-}
-
-func (sub subschema) validate(value any, path string) []ValidationError {
-	if sub.schema != nil {
-		return sub.schema.validate(value, path)
-	}
-	if sub.accept {
-		return nil
-	}
-	return []ValidationError{{Path: pathOr(path), Message: "schema is false"}}
-}
-
-func coerceWithUnion(value any, schemas []*Schema) any {
-	// A value that already satisfies one of the branches is returned untouched,
-	// so coercion against a different branch cannot mangle it (e.g. null in a
-	// nullable union being turned into a number).
-	for _, sub := range schemas {
-		if len(sub.validate(value, "")) == 0 {
-			return value
-		}
-	}
-
-	for _, sub := range schemas {
-		candidate := deepCopy(value)
-		coerced := sub.Coerce(candidate)
-		if len(sub.validate(coerced, "")) == 0 {
-			return coerced
-		}
-	}
-	return value
-}
-
-func containsStr(ss []string, target string) bool {
-	for _, s := range ss {
-		if s == target {
-			return true
-		}
-	}
-	return false
-}
-
-func valueEqual(a, b any) bool {
-	ab, _ := json.Marshal(a)
-	bb, _ := json.Marshal(b)
-	return string(ab) == string(bb)
-}
-
-func deepCopy(v any) any {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return v
-	}
-	var out any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return v
-	}
-	return out
-}
-
-// ValidationError is a single schema violation.
-type ValidationError struct {
-	Path    string
-	Message string
-}
-
-// validate checks value against the schema, accumulating errors with paths.
-func (s *Schema) validate(value any, path string) []ValidationError {
-	var errs []ValidationError
-
-	for _, sub := range s.AllOf {
-		errs = append(errs, sub.validate(value, path)...)
-	}
-	if len(s.AnyOf) > 0 {
-		matched := false
-		for _, sub := range s.AnyOf {
-			if len(sub.validate(value, path)) == 0 {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			errs = append(errs, ValidationError{Path: pathOr(path), Message: "must match a schema in anyOf"})
-		}
-	}
-	if len(s.OneOf) > 0 {
-		count := 0
-		for _, sub := range s.OneOf {
-			if len(sub.validate(value, path)) == 0 {
-				count++
-			}
-		}
-		if count != 1 {
-			errs = append(errs, ValidationError{Path: pathOr(path), Message: "must match exactly one schema in oneOf"})
-		}
-	}
-
-	types := s.schemaTypes()
-	if len(types) > 0 {
-		matched := false
-		for _, t := range types {
-			if matchesJSONType(value, t) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			errs = append(errs, ValidationError{
-				Path:    pathOr(path),
-				Message: typeErrorMessage(types),
-			})
-			return errs
-		}
-	}
-
-	if len(s.Enum) > 0 {
-		matched := false
-		for _, e := range s.Enum {
-			if valueEqual(e, value) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			errs = append(errs, ValidationError{Path: pathOr(path), Message: "must be equal to one of the allowed values"})
-		}
-	}
-	if s.HasConst && !valueEqual(s.Const, value) {
-		errs = append(errs, ValidationError{Path: pathOr(path), Message: "must be equal to constant"})
-	}
-
-	// Keyword enforcement dispatches on the value's JSON type (JSON Schema
-	// semantics: keywords for other types are ignored), so keywords also apply
-	// when "type" is absent. Error wording matches TypeBox's en_US locale,
-	// which pi surfaces via error.message.
-	switch v := value.(type) {
-	case map[string]any:
-		if len(s.Required) > 0 {
-			var missing []string
-			for _, req := range s.Required {
-				if _, ok := v[req]; !ok {
-					missing = append(missing, req)
-				}
-			}
-			if len(missing) > 0 {
-				// TypeBox emits one "required" error listing every missing
-				// property; pi's formatValidationPath paths it at the first.
-				errs = append(errs, ValidationError{
-					Path:    joinPath(path, missing[0]),
-					Message: "must have required properties " + strings.Join(missing, ", "),
-				})
-			}
-		}
-		for name, propSchema := range s.Properties {
-			if pv, ok := v[name]; ok {
-				errs = append(errs, propSchema.validate(pv, joinPath(path, name))...)
-			}
-		}
-		// additionalProperties enforcement (TypeBox .Check rejects extra keys).
-		// additionalProperties:false → unknown keys are errors; an additionalProperties
-		// schema → unknown keys are validated against it.
-		if s.AdditionalSchema != nil {
-			for key, pv := range v {
-				if _, defined := s.Properties[key]; defined {
-					continue
-				}
-				errs = append(errs, s.AdditionalSchema.validate(pv, joinPath(path, key))...)
-			}
-		} else if s.AdditionalAllowed != nil && !*s.AdditionalAllowed {
-			for key := range v {
-				if _, defined := s.Properties[key]; !defined {
-					// TypeBox emits a single error at the object path.
-					errs = append(errs, ValidationError{Path: pathOr(path), Message: "must not have additional properties"})
-					break
-				}
-			}
-		}
-	case []any:
-		errs = append(errs, s.validateArray(v, path)...)
-	case string:
-		if s.MinLength != nil && len([]rune(v)) < *s.MinLength {
-			errs = append(errs, ValidationError{Path: pathOr(path), Message: fmt.Sprintf("must not have fewer than %d characters", *s.MinLength)})
-		}
-		if s.MaxLength != nil && len([]rune(v)) > *s.MaxLength {
-			errs = append(errs, ValidationError{Path: pathOr(path), Message: fmt.Sprintf("must not have more than %d characters", *s.MaxLength)})
-		}
-		if s.Pattern != "" {
-			// TypeBox tests new RegExp(pattern, "u") (unanchored). Go's RE2
-			// cannot compile some valid JS patterns (lookaround/backrefs);
-			// those are unenforceable here and skipped without error.
-			if re := compiledPattern(s.Pattern); re != nil && !re.MatchString(v) {
-				errs = append(errs, ValidationError{Path: pathOr(path), Message: `must match pattern "` + s.Pattern + `"`})
-			}
-		}
-	default:
-		if f, ok := toFloat(value); ok {
-			if s.Minimum != nil && !(f >= *s.Minimum) {
-				errs = append(errs, ValidationError{Path: pathOr(path), Message: "must be >= " + jstext.NumberToString(*s.Minimum)})
-			}
-			if s.Maximum != nil && !(f <= *s.Maximum) {
-				errs = append(errs, ValidationError{Path: pathOr(path), Message: "must be <= " + jstext.NumberToString(*s.Maximum)})
-			}
-			if s.ExclusiveMinimum != nil && !(f > *s.ExclusiveMinimum) {
-				errs = append(errs, ValidationError{Path: pathOr(path), Message: "must be > " + jstext.NumberToString(*s.ExclusiveMinimum)})
-			}
-			if s.ExclusiveMaximum != nil && !(f < *s.ExclusiveMaximum) {
-				errs = append(errs, ValidationError{Path: pathOr(path), Message: "must be < " + jstext.NumberToString(*s.ExclusiveMaximum)})
-			}
-			if s.MultipleOf != nil && !isJSMultipleOf(f, *s.MultipleOf) {
-				errs = append(errs, ValidationError{Path: pathOr(path), Message: "must be multiple of " + jstext.NumberToString(*s.MultipleOf)})
-			}
-		}
-	}
-
-	return errs
-}
-
-// validateArray checks the array keywords in the order TypeBox's ErrorSchema
-// runs them: additionalItems, items, maxItems, minItems, prefixItems.
-func (s *Schema) validateArray(v []any, path string) []ValidationError {
-	var errs []ValidationError
-	at := func(sub subschema, i int) []ValidationError {
-		return sub.validate(v[i], joinPath(path, strconv.Itoa(i)))
-	}
-	tuple, sized := extraSubschemas(s.Extra["items"])
-	prefix, hasPrefix := extraSubschemas(s.Extra["prefixItems"])
-
-	// additionalItems applies only past tuple items, and TypeBox stops at the
-	// first additional element that fails.
-	if additional, ok := extraSubschema(s.Extra["additionalItems"]); ok && sized {
-		for i := len(tuple); i < len(v); i++ {
-			if e := at(additional, i); len(e) > 0 {
-				errs = append(errs, e...)
-				break
-			}
-		}
-	}
-	if sized {
-		for i, sub := range tuple {
-			if i >= len(v) {
-				break
-			}
-			errs = append(errs, at(sub, i)...)
-		}
-	} else {
-		items, ok := subschema{schema: s.Items}, s.Items != nil
-		if !ok {
-			items, ok = extraSubschema(s.Extra["items"]) // items: true / false
-		}
-		if ok {
-			// A single-schema items covers the positions after prefixItems.
-			for i := len(prefix); i < len(v); i++ {
-				errs = append(errs, at(items, i)...)
-			}
-		}
-	}
-	if s.MaxItems != nil && len(v) > *s.MaxItems {
-		errs = append(errs, ValidationError{Path: pathOr(path), Message: fmt.Sprintf("must not have more than %d items", *s.MaxItems)})
-	}
-	if s.MinItems != nil && len(v) < *s.MinItems {
-		errs = append(errs, ValidationError{Path: pathOr(path), Message: fmt.Sprintf("must not have fewer than %d items", *s.MinItems)})
-	}
-	if hasPrefix {
-		for i, sub := range prefix {
-			if i >= len(v) {
-				break
-			}
-			errs = append(errs, at(sub, i)...)
-		}
-	}
-	return errs
-}
-
-func typeErrorMessage(types []string) string {
-	if len(types) == 1 {
-		return "must be " + types[0]
-	}
-	return "must be either " + strings.Join(types, " or ")
-}
-
-// isJSMultipleOf ports TypeBox's Guard.IsMultipleOf (guard.mjs), including its
-// 1e-10 float tolerance and the integer-dividend/integral-reciprocal shortcut.
-func isJSMultipleOf(dividend, divisor float64) bool {
-	const tolerance = 1e-10
-	if math.IsNaN(dividend) || math.IsInf(dividend, 0) {
-		return true // !IsNumber(dividend) → true in TypeBox
-	}
-	if dividend == math.Trunc(dividend) && math.Mod(1/divisor, 1) == 0 {
-		return true
-	}
-	mod := math.Mod(dividend, divisor)
-	return math.Min(math.Abs(mod), math.Abs(mod-divisor)) < tolerance
-}
-
-// patternCache memoizes compiled "pattern" regexps; a nil entry marks a
-// pattern Go's RE2 cannot compile (skipped during validation).
-var patternCache sync.Map // string -> *regexp.Regexp
-
-func compiledPattern(pattern string) *regexp.Regexp {
-	if v, ok := patternCache.Load(pattern); ok {
-		re, _ := v.(*regexp.Regexp)
-		return re
-	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		re = nil
-	}
-	patternCache.Store(pattern, re)
-	return re
-}
-
-func pathOr(path string) string {
-	if path == "" {
-		return "root"
-	}
-	return path
-}
-
-func joinPath(base, key string) string {
-	if base == "" {
-		return key
-	}
-	return base + "." + key
-}
-
-// Check reports whether value satisfies the schema.
-func (s *Schema) Check(value any) bool {
-	return len(s.validate(value, "")) == 0
-}
-
-// ValidationErrors are value's violations of the schema, the root reported as
-// "root". It takes any value, where ValidateToolArguments takes an object:
-// for tool arguments that are not one, which pi validates as they are.
-func (s *Schema) ValidationErrors(value any) []ValidationError {
-	return s.validate(value, "")
 }

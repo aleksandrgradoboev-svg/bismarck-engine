@@ -1,7 +1,10 @@
 package jstext
 
 import (
+	"cmp"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 )
 
@@ -29,4 +32,22 @@ func ArrayIndexKey(name string) (uint32, bool) {
 		return 0, false
 	}
 	return uint32(value), true
+}
+
+// SortedKeys are a map's keys in the order a JavaScript object lists keys
+// added alphabetically: array indices first, ascending, then the rest.
+func SortedKeys[V any](m map[string]V) []string {
+	return slices.SortedFunc(maps.Keys(m), func(a, b string) int {
+		i, aIndex := ArrayIndexKey(a)
+		j, bIndex := ArrayIndexKey(b)
+		switch {
+		case aIndex && bIndex:
+			return cmp.Compare(i, j)
+		case aIndex:
+			return -1
+		case bIndex:
+			return 1
+		}
+		return cmp.Compare(a, b)
+	})
 }
