@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
@@ -205,8 +206,10 @@ func (a *answer) search(query string, namespace *string, limit int) {
 		where = " in " + *namespace
 		probe := newAnswer(a.catalog)
 		if !slices.ContainsFunc(within, func(n DiscoveryNamespace) bool { return !probe.fitting(n, detailFull) }) {
+			// Types this answer has already declared under the same titles can
+			// make a namespace longer than alone; pi then leaves it out.
 			for _, candidate := range within {
-				a.fitting(candidate, detailFull)
+				a.namespaceView(candidate)
 			}
 			return
 		}
@@ -348,8 +351,8 @@ func firstSentence(text string) string {
 			return jstext.Trim(text[:i])
 		}
 		if r == '.' {
-			rest := text[i+1:]
-			if rest == "" || strings.IndexFunc(rest, jstext.IsWhitespace) == 0 {
+			next, size := utf8.DecodeRuneInString(text[i+1:])
+			if size == 0 || jstext.IsWhitespace(next) {
 				return jstext.Trim(text[:i+1])
 			}
 		}

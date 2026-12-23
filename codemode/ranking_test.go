@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Ported from pi packages/codemode/test/ranking.test.ts at bd6ea5c9.
@@ -146,5 +147,48 @@ func TestTitledTypes(t *testing.T) {
 		`{"type":"object","properties":{"o":{"title":"T","type":"object","properties":{"i":{"title":"T","type":"object","properties":{"z":{"type":"null"}}}}}}}`)}}}
 	if got, _ := Discover(nested, "api", json.RawMessage(`["n"]`)); got != "type T = { z?: null };\n\ntools.n(args: { o?: { i?: T } }): Promise<unknown>;" {
 		t.Errorf("nested title: %s", got)
+	}
+}
+
+// A namespace that fits only while its titled types are named is still shown
+// after another tool has declared a type of that title.
+func TestSearchWithinNamespaceAfterDeclaredTypes(t *testing.T) {
+	item := func(fields string) json.RawMessage {
+		return json.RawMessage(`{"type":"object","properties":{"item":{"title":"Item","type":"object","properties":{` + fields + `}}}}`)
+	}
+	catalog := DiscoveryCatalog{
+		Tools:      []DiscoveryTool{{Name: "other", InputSchema: item(`"x":{"type":"string"}`)}},
+		Namespaces: []DiscoveryNamespace{{Name: "b"}},
+	}
+	long := `"` + strings.Repeat("y", 800) + `":{"type":"string"}`
+	for _, name := range []string{"b__1", "b__2", "b__3", "b__4", "b__5", "b__6", "b__7", "b__8"} {
+		catalog.Tools = append(catalog.Tools, DiscoveryTool{Name: name, Namespace: "b", InputSchema: item(long)})
+	}
+	alone, _ := Discover(catalog, "api", json.RawMessage(`[{"query":"y","namespace":"b"}]`))
+	if text := alone.(string); !strings.Contains(text, "tools.b__8(args: { item?: Item })") {
+		t.Fatalf("alone: %s", text)
+	}
+	after, _ := Discover(catalog, "api", json.RawMessage(`["other",{"query":"y","namespace":"b"}]`))
+	if text := after.(string); !strings.Contains(text, "// 8 tools") {
+		t.Errorf("after another Item: %s", text)
+	}
+}
+
+func TestFirstSentence(t *testing.T) {
+	for text, want := range map[string]string{
+		"": "", "One.": "One.", "One. Two.": "One.", "Use v1.2 now. Then": "Use v1.2 now.", "a.\nb": "a.", "a\nb.": "a", "No end": "No end", "Wait... what": "Wait...",
+	} {
+		if got := firstSentence(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+	// Linear in the text: scanning the rest at each period takes minutes here.
+	dots := strings.Repeat("a.", 1<<20)
+	start := time.Now()
+	if firstSentence(dots) != dots {
+		t.Error("dotted text cut")
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v", took)
 	}
 }

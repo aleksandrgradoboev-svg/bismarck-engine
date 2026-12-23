@@ -336,5 +336,7 @@ summaries and tokens; `capture.mts` takes them. What differs:
   so uses that are drawn alike share the declaration.
 - A type nested in another of the same title keeps its declaration; pi's is overwritten by the outer
   one, so the name says the wrong type.
+- `api({ query, namespace })` still shows a small namespace when types declared earlier in the answer
+  make it longer than the budget; pi leaves it out without a word.
 - `FindToolNamed` matches a name without an ASCII letter or digit only exactly; pi compares all such
   names as equal.
