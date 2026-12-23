@@ -188,10 +188,6 @@ func aiInstrumentsFor(adapter telemetry.Metrics) *aiInstruments {
 	return aiInstrumentCache.instruments
 }
 
-// telemetryNow is the monotonic clock request durations are read from (pi
-// performance.now); tests replace it.
-var telemetryNow = time.Now
-
 func telemetryMillis(d time.Duration) float64 {
 	return float64(d) / float64(time.Millisecond)
 }
@@ -222,6 +218,8 @@ func truncateTelemetryMessage(s string, max int) string {
 // observeModelRequest). Its methods run on the one goroutine forwarding the
 // request's stream.
 type requestObserver struct {
+	// now is the monotonic clock durations are read from (pi performance.now).
+	now         func() time.Time
 	span        telemetry.Span
 	finish      func()
 	instruments *aiInstruments
@@ -237,11 +235,17 @@ type requestObserver struct {
 // observer that closes it. The span stays open on its own goroutine, inside
 // parent.StartSpan's callback, until onResult (pi's run promise).
 func observeModelRequest(model *Model, parent telemetry.Span, reasoning ThinkingLevel, poll bool) *requestObserver {
+	return observeModelRequestAt(time.Now, model, parent, reasoning, poll)
+}
+
+// observeModelRequestAt is observeModelRequest with a clock of the caller's.
+func observeModelRequestAt(now func() time.Time, model *Model, parent telemetry.Span, reasoning ThinkingLevel, poll bool) *requestObserver {
 	o := &requestObserver{
+		now:         now,
 		instruments: aiInstrumentsFor(telemetry.MetricsOf(parent)),
 		provider:    model.Provider,
 		model:       model.ID,
-		started:     telemetryNow(),
+		started:     now(),
 		poll:        poll,
 		first:       true,
 		toolChars:   map[int]int{},
@@ -294,7 +298,7 @@ func (o *requestObserver) onEvent(event AssistantMessageEvent) {
 	if o.first {
 		o.first = false
 		o.span.AddEvent(TelemetryEventFirstChunk, telemetry.SpanAttributes{})
-		o.instruments.firstChunkDuration.Record(telemetryMillis(telemetryNow().Sub(o.started)), o.metricAttributes("", ""), o.span)
+		o.instruments.firstChunkDuration.Record(telemetryMillis(o.now().Sub(o.started)), o.metricAttributes("", ""), o.span)
 	}
 	switch event.Type {
 	case EventToolCallDelta:
@@ -345,7 +349,7 @@ func (o *requestObserver) onResult(message *AssistantMessage) {
 			Error: &telemetry.SpanError{Name: "provider_error", Message: truncateTelemetryMessage(message.ErrorMessage, maxTelemetryErrorMessage)},
 		})
 	}
-	o.instruments.requestDuration.Record(telemetryMillis(telemetryNow().Sub(o.started)), o.metricAttributes("stop", stop), o.span)
+	o.instruments.requestDuration.Record(telemetryMillis(o.now().Sub(o.started)), o.metricAttributes("stop", stop), o.span)
 	if !o.poll || (message.StopReason != StopPending && message.StopReason != StopDeferred) {
 		usage := message.Usage
 		for _, token := range []struct {

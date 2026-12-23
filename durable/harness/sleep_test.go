@@ -196,6 +196,8 @@ func TestSleepSleepsWithoutAnInvocationAndResumesAtItsCheckpointOnceDue(t *testi
 	if inspected == nil || inspected.Kind != "sleeping" || !inspected.Until.Equal(time.UnixMilli(2_000)) {
 		t.Fatalf("inspection = %+v", inspected)
 	}
+	// Observers hear a commit after it lands (pi defers them to a microtask).
+	eventually(t, func() bool { return decodeGraph(t, graph.Value()).Tasks[id].State.Status == durable.TaskSleeping })
 	node := decodeGraph(t, graph.Value()).Tasks[id]
 	if got := jsonOf(t, node.State); got != `{"status":"sleeping","phase":"after","until":2000}` {
 		t.Fatalf("graph state = %s", got)

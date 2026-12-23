@@ -396,10 +396,8 @@ func TestTelemetryRecordsLowCardinalityMetricsWithMonotonicDurations(t *testing.
 	result := telemetryTestMessage(StopStop)
 	base := time.Now()
 	clock := base.Add(100 * time.Millisecond)
-	telemetryNow = func() time.Time { return clock }
-	t.Cleanup(func() { telemetryNow = time.Now })
 	underCaller(t, recorder, func(parent telemetry.Span) {
-		observer := observeModelRequest(telemetryTestModel, parent, "", false)
+		observer := observeModelRequestAt(func() time.Time { return clock }, telemetryTestModel, parent, "", false)
 		clock = base.Add(125 * time.Millisecond)
 		observer.onEvent(AssistantMessageEvent{Type: EventStart, Partial: result})
 		clock = base.Add(175 * time.Millisecond)

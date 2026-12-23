@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -829,4 +830,45 @@ func TestMutableStateReportsRejectedCallbacks(t *testing.T) {
 	if r := reports(); len(r) != 1 || r[0] != failure {
 		t.Fatalf("reports %v", r)
 	}
+}
+
+// Beyond pi, whose single thread has no such moment: a value published while
+// another goroutine's delivery is about to end still reaches the subscribers.
+func TestStatePublisherDeliversAValueThatArrivesAsDeliveryEnds(t *testing.T) {
+	p := newStatePublisher(0, func(err error) { t.Error(err) })
+	var seen atomic.Int64
+	defer p.subscribe(func(value int, _ context.Context, _ ReplicatedStateDelivery) <-chan error {
+		seen.Store(int64(value))
+		return nil
+	})()
+	// Two goroutines take turns, each publishing as soon as it sees the other's
+	// value delivered, which is just before that delivery ends.
+	// Time bounds the run: on one core each turn waits for a time slice.
+	const last = 100_000
+	start := time.Now()
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	for first := 1; first <= 2; first++ {
+		wg.Go(func() {
+			for n := first; n <= last; n += 2 {
+				deadline := time.Now().Add(5 * time.Second)
+				for seen.Load() != int64(n-1) {
+					if stop.Load() {
+						return
+					}
+					if time.Now().After(deadline) {
+						stop.Store(true)
+						t.Errorf("value %d was never delivered", n-1)
+						return
+					}
+				}
+				if time.Since(start) > time.Second {
+					stop.Store(true)
+					return
+				}
+				p.publish(n, context.Background())
+			}
+		})
+	}
+	wg.Wait()
 }
