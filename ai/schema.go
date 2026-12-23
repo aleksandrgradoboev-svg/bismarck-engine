@@ -10,8 +10,9 @@ import (
 )
 
 // Schema is a JSON Schema node used for tool parameters. It is the Go analogue
-// of pi's JSON Schema objects (TypeBox's or pi-schema's): it serializes to standard JSON Schema for providers
-// and supports coercion + validation of decoded tool-call arguments.
+// of pi's JSON Schema objects (TypeBox's or pi-schema's): it serializes to
+// standard JSON Schema for providers and supports coercion + validation of
+// decoded tool-call arguments.
 //
 // Property order is preserved (PropertyOrder) so serialization is deterministic,
 // which keeps provider prompt caches stable across requests.
@@ -49,9 +50,9 @@ type Schema struct {
 	AllOf    []*Schema
 	// Extra holds passthrough keywords not modeled above, and modeled ones
 	// whose value the typed field cannot hold ("minItems": 1.5, "format": 5,
-	// "minimum": null, "type": ["string", "number"]), so they reach the wire and the strict-mode keyword
-	// checks as pi sends them instead of being dropped. Objects a decoded
-	// schema holds here are OrderedObject.
+	// "minimum": null, "type": ["string", "number"]), so they reach the wire
+	// and the strict-mode keyword checks as pi sends them instead of being
+	// dropped. Objects a decoded schema holds here are OrderedObject.
 	Extra map[string]any
 	// Bool makes this a boolean schema: true accepts every value, false none.
 	// The other fields are then ignored.
@@ -282,14 +283,10 @@ func (s *Schema) MarshalJSON() ([]byte, error) {
 	if s.Bool != nil {
 		return json.Marshal(*s.Bool)
 	}
-	var b strings.Builder
+	var b bytes.Buffer
 	b.WriteByte('{')
 	first := true
 	for key, val := range s.Keywords() {
-		raw, err := json.Marshal(val)
-		if err != nil {
-			return nil, err
-		}
 		if !first {
 			b.WriteByte(',')
 		}
@@ -297,10 +294,13 @@ func (s *Schema) MarshalJSON() ([]byte, error) {
 		k, _ := json.Marshal(key)
 		b.Write(k)
 		b.WriteByte(':')
-		b.Write(raw)
+		// A number past float64 is written as null, as JSON.stringify does.
+		if err := marshalOrderedValue(&b, val); err != nil {
+			return nil, err
+		}
 	}
 	b.WriteByte('}')
-	return []byte(b.String()), nil
+	return b.Bytes(), nil
 }
 
 // OrderedProperties returns an object schema's property names in the order

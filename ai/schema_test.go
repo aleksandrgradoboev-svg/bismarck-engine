@@ -436,3 +436,17 @@ func TestValidateToolArgumentsReportsMalformedArguments(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A number past float64 goes out as null, as pi's JSON.stringify writes it,
+// and does not fail the request.
+func TestSchemaOverflowingNumber(t *testing.T) {
+	var s Schema
+	source := `{"maximum":1e999,"enum":[1e999,{"a":1e999}],"const":1e999,"default":1e999,"x":[1e999]}`
+	if err := json.Unmarshal([]byte(source), &s); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"maximum":null,"enum":[null,{"a":null}],"const":null,"default":null,"x":[null]}`
+	if got := mustJSON(t, &s); got != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+}
