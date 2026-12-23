@@ -53,6 +53,11 @@ type ReadOperations struct {
 	// DetectImageMimeType returns the image MIME type for a path, or "" for a
 	// non-image. Optional — nil uses the built-in detector, matching pi's `?`.
 	DetectImageMimeType func(ctx context.Context, absolutePath string) string
+	// CreateReadStream opens a file's contents as a stream. Optional: with it,
+	// text files are read through it and only the lines that will be shown are
+	// kept in memory; without it ReadFile loads the whole file. The read tool
+	// closes the stream, also while a Read is in progress when ctx ends.
+	CreateReadStream func(ctx context.Context, absolutePath string) (io.ReadCloser, error)
 }
 
 // EditOperations are the file operations the edit tool performs.
@@ -298,6 +303,7 @@ func DefaultReadOperations() ReadOperations {
 		DetectImageMimeType: func(_ context.Context, p string) string {
 			return DetectSupportedImageMimeTypeFromFile(p)
 		},
+		CreateReadStream: func(_ context.Context, p string) (io.ReadCloser, error) { return openLocalReadStream(p) },
 	}
 }
 
@@ -362,9 +368,9 @@ func DefaultLsOperations() LsOperations {
 // local fallback for any member its author left out — the opposite of what the
 // seam is for.
 //
-// The one optional member, ReadOperations.DetectImageMimeType, is handled at
-// its call site the way pi does it (`ops.detectImageMimeType ? ... : undefined`,
-// read.ts:250) rather than by filling.
+// The optional members, ReadOperations.DetectImageMimeType and
+// CreateReadStream, are handled at their call sites the way pi does it
+// (`ops.detectImageMimeType ? ... : undefined`) rather than by filling.
 
 func resolveReadOperations(ops *ReadOperations) ReadOperations {
 	if ops == nil {
@@ -492,10 +498,12 @@ func localReadFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	if st.IsDir() {
-		return nil, errors.New("EISDIR: illegal operation on a directory, read")
+		return nil, errReadDirectory
 	}
 	return os.ReadFile(path)
 }
+
+var errReadDirectory = errors.New("EISDIR: illegal operation on a directory, read")
 
 // accessReadable mirrors pi's fsAccess(path, R_OK).
 func accessReadable(path string) error {

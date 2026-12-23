@@ -25,6 +25,7 @@ import (
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/editmatch"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/imagemime"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/proc"
@@ -325,7 +326,13 @@ func readToolOps(cwd string, custom *ReadOperations, resize imageResizeFn) agent
 	execute := tool.Execute
 	tool.OutputSchema = readOutputSchema()
 	tool.Execute = func(ctx context.Context, id string, params map[string]any, onUpdate agent.ToolUpdateFunc) (agent.AgentToolResult, error) {
+		if err := throwIfAborted(ctx); err != nil {
+			return agent.AgentToolResult{}, err
+		}
 		result, err := execute(ctx, id, params, onUpdate)
+		if aborted := throwIfAborted(ctx); aborted != nil {
+			return agent.AgentToolResult{}, aborted
+		}
 		if err == nil {
 			result.StructuredContent = readOutput(result.Content)
 		}
@@ -391,57 +398,39 @@ func readToolBase(cwd string, custom *ReadOperations, resize imageResizeFn) agen
 				}}, nil
 			}
 
-			data, err := ops.ReadFile(ctx, abs)
-			if err != nil {
-				return agent.AgentToolResult{}, err
-			}
-			allLines := strings.Split(string(data), "\n")
-			totalFileLines := len(allLines)
-			offset, hasOffset := argInt(params, "offset")
-			startLine := 0
-			if hasOffset && offset > 0 {
-				startLine = offset - 1
-			}
+			offset, _ := argInt(params, "offset")
+			startLine := max(offset-1, 0)
 			startLineDisplay := startLine + 1
-			if startLine >= len(allLines) {
-				return agent.AgentToolResult{}, fmt.Errorf("Offset %d is beyond end of file (%d lines total)", offset, len(allLines))
+			var limit *int
+			if v, ok := argInt(params, "limit"); ok {
+				limit = &v
 			}
-			var selected string
-			hasLimit := false
-			userLimitedLines := 0
-			if limit, ok := argInt(params, "limit"); ok {
-				hasLimit = true
-				// pi: endLine = Math.min(startLine + limit, allLines.length), then
-				// allLines.slice(startLine, endLine) with JS slice semantics: a
-				// negative end counts back from the array end, and an end before
-				// start yields an empty slice (never a panic).
-				endLine := startLine + limit
-				if endLine > len(allLines) {
-					endLine = len(allLines)
+			var selected selectedLines
+			if ops.CreateReadStream != nil && (limit == nil || *limit >= 0) {
+				stream, err := ops.CreateReadStream(ctx, abs)
+				if err != nil {
+					return agent.AgentToolResult{}, err
 				}
-				effEnd := endLine
-				if effEnd < 0 {
-					effEnd = len(allLines) + effEnd
-					if effEnd < 0 {
-						effEnd = 0
-					}
+				if selected, err = selectLinesFromStream(ctx, stream, startLine, limit); err != nil {
+					return agent.AgentToolResult{}, err
 				}
-				if effEnd < startLine {
-					effEnd = startLine
-				}
-				selected = strings.Join(allLines[startLine:effEnd], "\n")
-				// pi keeps the raw arithmetic value (may be zero or negative) for
-				// the continuation-footer math.
-				userLimitedLines = endLine - startLine
 			} else {
-				selected = strings.Join(allLines[startLine:], "\n")
+				data, err := ops.ReadFile(ctx, abs)
+				if err != nil {
+					return agent.AgentToolResult{}, err
+				}
+				selected = selectLinesFromBuffer(data, startLine, limit)
+			}
+			totalFileLines := selected.totalFileLines
+			if startLine >= totalFileLines {
+				return agent.AgentToolResult{}, fmt.Errorf("Offset %d is beyond end of file (%d lines total)", offset, totalFileLines)
 			}
 
-			tr := TruncateHead(selected, 0, 0)
+			tr := selected.truncation
 			var out string
 			switch {
 			case tr.FirstLineExceedsLimit:
-				firstLineSize := FormatSize(len(allLines[startLine]))
+				firstLineSize := FormatSize(selected.firstLineBytes)
 				out = fmt.Sprintf("[Line %d is %s, exceeds %s limit. Use bash: sed -n '%dp' %s | head -c %d]",
 					startLineDisplay, firstLineSize, FormatSize(DefaultMaxBytes), startLineDisplay, path, DefaultMaxBytes)
 			case tr.Truncated:
@@ -453,9 +442,10 @@ func readToolBase(cwd string, custom *ReadOperations, resize imageResizeFn) agen
 				} else {
 					out += fmt.Sprintf("\n\n[Showing lines %d-%d of %d (%s limit). Use offset=%d to continue.]", startLineDisplay, endLineDisplay, totalFileLines, FormatSize(DefaultMaxBytes), nextOffset)
 				}
-			case hasLimit && startLine+userLimitedLines < len(allLines):
-				remaining := len(allLines) - (startLine + userLimitedLines)
-				nextOffset := startLine + userLimitedLines + 1
+			case limit != nil && *limit < totalFileLines-startLine:
+				// The raw value, which may be zero or negative, counts here as in pi.
+				remaining := totalFileLines - (startLine + *limit)
+				nextOffset := startLine + *limit + 1
 				out = fmt.Sprintf("%s\n\n[%d more lines in file. Use offset=%d to continue.]", tr.Content, remaining, nextOffset)
 			default:
 				out = tr.Content
@@ -497,10 +487,21 @@ func writeToolOps(cwd string, custom *WriteOperations) agent.AgentTool {
 			content := argStr(params, "content")
 			abs := resolveToCwd(path, cwd)
 			return withFileMutationQueue(abs, func() (agent.AgentToolResult, error) {
+				// Checked between the steps, not raced against them: the queue
+				// stays locked until the operation under way has settled.
+				if err := throwIfAborted(ctx); err != nil {
+					return agent.AgentToolResult{}, err
+				}
 				if err := ops.Mkdir(ctx, filepath.Dir(abs)); err != nil {
 					return agent.AgentToolResult{}, err
 				}
+				if err := throwIfAborted(ctx); err != nil {
+					return agent.AgentToolResult{}, err
+				}
 				if err := ops.WriteFile(ctx, abs, content); err != nil {
+					return agent.AgentToolResult{}, err
+				}
+				if err := throwIfAborted(ctx); err != nil {
 					return agent.AgentToolResult{}, err
 				}
 				// pi dropped the count from this message (write.ts:87): it was
@@ -559,21 +560,45 @@ func editToolOps(cwd string, custom *EditOperations) agent.AgentTool {
 			abs := resolveToCwd(path, cwd)
 			// Serialize edits/writes to the same file (different files run in parallel).
 			return withFileMutationQueue(abs, func() (agent.AgentToolResult, error) {
+				// Checked between the steps, as in write.
+				if err := throwIfAborted(ctx); err != nil {
+					return agent.AgentToolResult{}, err
+				}
+				if ops.Access != nil {
+					err := ops.Access(ctx, abs)
+					if aborted := throwIfAborted(ctx); aborted != nil {
+						return agent.AgentToolResult{}, aborted
+					}
+					if err != nil {
+						return agent.AgentToolResult{}, fmt.Errorf("Could not edit file: %s. %s.", path, fsErrorCode(err))
+					}
+				}
 				data, err := ops.ReadFile(ctx, abs)
+				if aborted := throwIfAborted(ctx); aborted != nil {
+					return agent.AgentToolResult{}, aborted
+				}
 				if err != nil {
 					return agent.AgentToolResult{}, fmt.Errorf("Could not edit file: %s. %s.", path, fsErrorCode(err))
 				}
 				// Strip a leading BOM before matching (the model won't include it).
 				bom, raw := splitBOM(string(data))
-				ending := detectLineEnding(raw)
 				normalized := normalizeToLF(raw)
-
-				_, newContent, err := applyEditsToNormalizedContent(normalized, edits, path)
+				_, newContent, replacements, err := editmatch.ApplyEditsToNormalizedContent(normalized, edits, path)
 				if err != nil {
 					return agent.AgentToolResult{}, err
 				}
-				final := bom + restoreLineEndings(newContent, ending)
-				if err := ops.WriteFile(ctx, abs, final); err != nil {
+				// Spliced into the original text, so lines the edits do not touch
+				// keep their line endings.
+				if raw != normalized {
+					newContent = editmatch.ApplyReplacementsToOriginal(raw, replacements)
+				}
+				if err := throwIfAborted(ctx); err != nil {
+					return agent.AgentToolResult{}, err
+				}
+				if err := ops.WriteFile(ctx, abs, bom+newContent); err != nil {
+					return agent.AgentToolResult{}, err
+				}
+				if err := throwIfAborted(ctx); err != nil {
 					return agent.AgentToolResult{}, err
 				}
 				return textResult(fmt.Sprintf("Successfully replaced %d block(s) in %s.", len(edits), path)), nil

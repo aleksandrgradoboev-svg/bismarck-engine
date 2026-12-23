@@ -879,12 +879,12 @@ func TestAgentAbortMidStream(t *testing.T) {
 
 // TestAgentAbortDuringToolExecution aborts a run while a tool call is being
 // prepared (via the BeforeToolCall hook). The call hit by the abort must get an
-// "Operation aborted" error result and its Execute must NOT run; the loop then
-// breaks (later calls get no result, matching pi's sequential break), emits
-// agent_end, and reaches terminal state with cleared pending tool calls.
+// "Operation aborted" error result and its Execute must NOT run; later calls get
+// the same result without the hook being asked (pi 4438c58b, #9986). The loop
+// emits agent_end and reaches terminal state with cleared pending tool calls.
 func TestAgentAbortDuringToolExecution(t *testing.T) {
 	var ag *Agent
-	var ranAny int32
+	var ranAny, hooks int32
 	slowTool := AgentTool{
 		Name: "slow", Parameters: ai.Object(),
 		Execute: func(ctx context.Context, id string, p map[string]any, u ToolUpdateFunc) (AgentToolResult, error) {
@@ -904,6 +904,7 @@ func TestAgentAbortDuringToolExecution(t *testing.T) {
 			StopReason: ai.StopToolUse,
 		}),
 		BeforeToolCall: func(ctx context.Context, c BeforeToolCallContext) *BeforeToolCallResult {
+			atomic.AddInt32(&hooks, 1)
 			ag.Abort() // abort during preparation of the first call
 			return nil
 		},
@@ -940,14 +941,84 @@ func TestAgentAbortDuringToolExecution(t *testing.T) {
 	if atomic.LoadInt32(&ranAny) != 0 {
 		t.Fatalf("aborted tool Execute must not run, ran %d times", ranAny)
 	}
-	// The call hit by the abort gets "Operation aborted"; later call b never
-	// prepared (loop broke), so it has no result — matching pi.
-	if resultText["a"] != "Operation aborted" {
-		t.Fatalf("expected 'Operation aborted' for call a, got %q (all: %v)", resultText["a"], resultText)
+	if resultText["a"] != "Operation aborted" || resultText["b"] != "Operation aborted" {
+		t.Fatalf("expected 'Operation aborted' for both calls, got %v", resultText)
 	}
-	if _, ok := resultText["b"]; ok {
-		t.Fatalf("expected no result for not-reached call b, got %q", resultText["b"])
+	if hooks != 1 {
+		t.Fatalf("BeforeToolCall ran %d times, want once", hooks)
 	}
+}
+
+// Every call of a batch aborted halfway gets a start, an end and a result (pi
+// 4438c58b, #9986).
+func TestAbortedBatchAnswersEveryCall(t *testing.T) {
+	run := func(mode ToolExecutionMode, execute func(ag *Agent, id string) error, before func(ag *Agent, id string)) (starts, ends, results, hooks []string) {
+		var ag *Agent
+		calls := ai.ContentList{}
+		for _, id := range []string{"1", "2", "3"} {
+			calls = append(calls, ai.ToolCall{ID: id, Name: "slow", Arguments: map[string]any{}})
+		}
+		// An unknown tool is not looked up either.
+		calls = append(calls, ai.ToolCall{ID: "4", Name: "unknown", Arguments: map[string]any{}})
+		ag = NewAgent(AgentOptions{
+			InitialState: &AgentState{Model: testModel, Tools: []AgentTool{{
+				Name: "slow", Parameters: ai.Object(),
+				Execute: func(ctx context.Context, id string, p map[string]any, u ToolUpdateFunc) (AgentToolResult, error) {
+					return AgentToolResult{Content: ai.ContentList{ai.TextContent{Text: "ran " + id}}}, execute(ag, id)
+				},
+			}}},
+			ToolExecution: mode,
+			StreamFn:      scriptedStream(&ai.AssistantMessage{Content: calls, StopReason: ai.StopToolUse}),
+			BeforeToolCall: func(ctx context.Context, c BeforeToolCallContext) *BeforeToolCallResult {
+				hooks = append(hooks, c.ToolCall.ID)
+				before(ag, c.ToolCall.ID)
+				return nil
+			},
+		})
+		ag.Subscribe(func(ctx context.Context, e AgentEvent) error {
+			switch e.Type {
+			case EvToolExecutionStart:
+				starts = append(starts, e.ToolCallID)
+			case EvToolExecutionEnd:
+				ends = append(ends, e.ToolCallID)
+			case EvMessageEnd:
+				if tr, ok := e.Message.(ai.ToolResultMessage); ok {
+					results = append(results, tr.ToolCallID+": "+textOfContent(tr.Content))
+				}
+			}
+			return nil
+		})
+		if err := ag.Prompt(context.Background(), "go"); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(ends)
+		return starts, ends, results, hooks
+	}
+	all := []string{"1", "2", "3", "4"}
+	check := func(name string, starts, ends, results, hooks, wantResults, wantHooks []string) {
+		t.Helper()
+		if !slices.Equal(starts, all) || !slices.Equal(ends, all) || !slices.Equal(results, wantResults) || !slices.Equal(hooks, wantHooks) {
+			t.Errorf("%s: starts %v, ends %v, results %q, hooks %v", name, starts, ends, results, hooks)
+		}
+	}
+
+	// The user aborts while the first call runs.
+	starts, ends, results, hooks := run(ToolSequential, func(ag *Agent, id string) error {
+		ag.Abort()
+		return errors.New("interrupted")
+	}, func(*Agent, string) {})
+	check("sequential", starts, ends, results, hooks,
+		[]string{"1: interrupted", "2: Operation aborted", "3: Operation aborted", "4: Operation aborted"}, []string{"1"})
+
+	// The user aborts while a hook decides about the second call, for example at
+	// a permission prompt.
+	starts, ends, results, hooks = run(ToolDefault, func(*Agent, string) error { return nil }, func(ag *Agent, id string) {
+		if id == "2" {
+			ag.Abort()
+		}
+	})
+	check("parallel", starts, ends, results, hooks,
+		[]string{"1: Operation aborted", "2: Operation aborted", "3: Operation aborted", "4: Operation aborted"}, []string{"1", "2"})
 }
 
 // TestAgentParallelPreflightAbortStopsPreparedTools ports pi's #8935 regression
