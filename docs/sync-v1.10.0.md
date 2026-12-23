@@ -160,3 +160,33 @@ test fails on the code before it.
 Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `mcp`,
 `coding/mcpext` and `coding/toolsearch` (WinLibs); the tests of `mcp`, `coding/mcpext` and
 `internal/jstext` built for linux and run under WSL; `GOOS=linux go vet` on the touched packages.
+
+## 6. Aborted batches, edit and read (2026-12-23)
+
+Files: `packages/agent/src/agent-loop.ts`, `core/tools/{edit,edit-diff,read}.ts`.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `4438c58b` | every tool call of an aborted batch gets a result | `agent/loop.go` | ported: the loops no longer stop early, and `prepareToolCall` answers "Operation aborted" before the tool lookup and the hooks. The check after `BeforeToolCall` stays also without a hook: here a cancel can land at any moment |
+| `d448c51e` | `edit` keeps the line endings of lines it does not touch | `internal/editmatch`, `coding/tools.go` | ported (`ApplyReplacementsToOriginal`). The durable `edit` keeps the old behavior, as pi's does |
+| `d448c51e`, second half | the diff is computed before the write, and only around the changes | — | n/a: `coding`'s `edit` returns no diff (UPSTREAM.md, row 13); pi's durable `edit` did not change |
+| `3a7bb6f4` | `read` streams the file and keeps only the lines it shows | `coding/readlines.go` | ported as the optional `ReadOperations.CreateReadStream`. `EnvReadOperations` has none: an `ExecutionEnv` opens no byte stream. Nor has the exported `DefaultReadOperations`, so a host that replaces only its `ReadFile` still controls every read |
+| `ef9361ab` | an aborted signal destroys an unwatched file stream | — | n/a: a Node stream's unhandled `error` event |
+
+Differences from pi found on the way and fixed:
+
+- `edit` and `write` did not look at their context: an edit waiting in the file's queue was still
+  written after the run was aborted. They check it between their steps now, as pi's do, and `read`
+  before and after.
+- `edit` never called `EditOperations.Access`. A read-only file is now refused with pi's
+  "Could not edit file: … Error code: EACCES." before it is read. A nil `Access` is skipped, since
+  it had no effect until now.
+- Invalid UTF-8 is read as U+FFFD, as Node decodes it; the raw bytes went into the result.
+- `oldText` of spaces only was counted as Go counts an empty string, not JavaScript.
+
+`edit` was compared with pi's own `edit-diff.ts` at `bd6ea5c9`, run in node: 20,000 random files
+with mixed line endings, fuzzy matches and up to three edits give the same bytes and the same
+errors. 34 mutants of the port; five showed a gap in the tests, now closed.
+
+Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `agent`, `coding` and
+`internal/editmatch` (WinLibs); the tests of the three built for linux and run under WSL.

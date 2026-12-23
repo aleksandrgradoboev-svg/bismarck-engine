@@ -159,7 +159,7 @@ func applyEdit(ctx context.Context, e env.ExecutionEnv, path, absolute string, e
 
 	bom, content := stripBOM(raw)
 	ending := editmatch.DetectLineEnding(content)
-	base, updated, err := editmatch.ApplyEditsToNormalizedContent(editmatch.NormalizeToLF(content), edits, path)
+	base, updated, _, err := editmatch.ApplyEditsToNormalizedContent(editmatch.NormalizeToLF(content), edits, path)
 	if err != nil {
 		return fail(err)
 	}

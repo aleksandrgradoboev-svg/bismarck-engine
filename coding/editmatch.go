@@ -9,14 +9,4 @@ type editEntry = editmatch.Edit
 
 func normalizeForFuzzyMatch(text string) string { return editmatch.NormalizeForFuzzyMatch(text) }
 
-func applyEditsToNormalizedContent(normalizedContent string, edits []editEntry, path string) (base, result string, err error) {
-	return editmatch.ApplyEditsToNormalizedContent(normalizedContent, edits, path)
-}
-
 func normalizeToLF(s string) string { return editmatch.NormalizeToLF(s) }
-
-// detectLineEnding returns CRLF only if the first CRLF precedes the first bare
-// LF (port of edit-diff.ts detectLineEnding).
-func detectLineEnding(s string) string { return editmatch.DetectLineEnding(s) }
-
-func restoreLineEndings(s, ending string) string { return editmatch.RestoreLineEndings(s, ending) }

@@ -597,10 +597,6 @@ func executeToolCallsSequential(ctx context.Context, current *AgentContext, msg 
 		emitToolResultMessage(trm, emit)
 		finalized = append(finalized, fo)
 		messages = append(messages, trm)
-
-		if aborted(ctx) {
-			break
-		}
 	}
 
 	return executedBatch{messages: messages, terminate: shouldTerminateBatch(finalized)}
@@ -643,9 +639,6 @@ func executeToolCallsParallel(ctx context.Context, current *AgentContext, msg *a
 			fo := AgentToolCallOutcome{ToolCall: tc, Result: prep.immediate.result, IsError: prep.immediate.isError}
 			emitToolExecutionEnd(fo, safeEmit)
 			slots = append(slots, slot{immediate: &fo})
-			if aborted(ctx) {
-				break
-			}
 			continue
 		}
 		prepared := *prep.prepared
@@ -678,9 +671,6 @@ func executeToolCallsParallel(ctx context.Context, current *AgentContext, msg *a
 			}
 			return fo
 		}})
-		if aborted(ctx) {
-			break
-		}
 	}
 
 	ordered := make([]AgentToolCallOutcome, len(slots))
@@ -774,7 +764,14 @@ type prepareResult struct {
 // prepareToolCall resolves tc against tools — the context's tools for a
 // model-issued call, the caller's for RunToolCall (upstream 8562bcf66) — and
 // runs argument preparation, schema validation and BeforeToolCall.
+//
+// Once ctx has ended it skips all of that, so the hooks are not asked about a
+// call that will not run; the loops still record the result, and no call of an
+// aborted batch is left without one (pi 4438c58b, #9986).
 func prepareToolCall(ctx context.Context, current *AgentContext, msg *ai.AssistantMessage, tc ai.ToolCall, hooks ToolCallHooks, tools []AgentTool) (res prepareResult) {
+	if aborted(ctx) {
+		return prepareResult{immediate: &immediateOutcome{result: errorToolResult("Operation aborted"), isError: true}}
+	}
 	tool, ok := findTool(tools, tc.Name)
 	if !ok {
 		return prepareResult{immediate: &immediateOutcome{result: errorToolResult("Tool " + tc.Name + " not found"), isError: true}}
@@ -902,9 +899,10 @@ type RunToolCallOptions struct {
 // messages. A tool that calls other tools uses it so the hooks — permission
 // checks, for example — apply to those calls too.
 //
-// Tool failures never escape: an unknown tool, a validation error, a blocked
-// call and a failing tool all come back as an outcome with IsError set.
-// Cancelling ctx aborts the call as pi's signal does.
+// Tool failures never escape: an ended ctx, an unknown tool, a validation
+// error, a blocked call and a failing tool all come back as an outcome with
+// IsError set. ctx is checked first, before the hooks run; cancelling it later
+// aborts the call as pi's signal does.
 //
 // The hooks run on the caller's goroutine. The loop runs the hook bodies of a
 // model-issued batch one at a time, as pi's single thread does, but a tool
