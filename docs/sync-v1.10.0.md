@@ -240,3 +240,49 @@ files. 74 mutants; the gaps they showed in the tests are closed.
 Gate: `gofmt`, `go vet ./...`, `go test ./...`; `go test -race` on the file tools of `coding`; the
 tests of `coding`, `durable/tools`, `durable/env` and the two new packages built for linux and run
 under WSL.
+
+## 8. Shell tools: bash and PowerShell (2026-12-23)
+
+Files: `core/tools/{bash,powershell,output-accumulator,truncate}.ts`, `utils/{shell,output-files,child-process}.ts`,
+`core/{messages,resolve-config-value}.ts`, `packages/durable/src/{env/node,tools/bash}.ts`.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `943a99e3`, `8209929f` | output that cannot be saved is still shown, with the reason instead of a path; scripts get what is in memory and `full_output_error` | `coding/outputfiles.go`, `coding/tools.go`, `coding/session_tree.go` | ported; closes D90, under which the call failed. The TUI and external editor halves are n/a |
+| `935f0ac0`, `9e960921` | the end of an over-long last line is shown, also with blank lines after it | `coding/tools.go`, `coding/truncate.go` | ported |
+| `06aa6563` | a timeout after the shell exited reports its exit code too | `coding/tooloperations.go` (`ShellTimeoutError.ShellExit`), `coding/tools.go` | ported |
+| `c9dd2c53` | Windows PowerShell 5.1 reports the exit codes PowerShell 7 does | `coding/tools.go` | ported; durable's tool does not have it in pi either |
+| `e89292e2` | PowerShell telemetry off unless the environment sets it | `coding/tools.go`, `durable/tools/bash.go` | ported |
+| `4b9d057f` | bash on Windows gets the command in `PI_BASH_COMMAND`: its runtime cuts long arguments and splits them at newlines | `internal/proc/shell.go` | ported for all four places that run one: the bash tool, `LocalEnv`, config commands, durable's `Local` |
+| `e8ee3888` | Git Bash of the `git.exe` on PATH, before any `bash.exe` on PATH | `internal/proc/shell.go` | ported |
+| `f710a8ba` | the shell found on Windows is kept while its file exists | `internal/proc/shell.go` (`CacheShell`) | ported for the coding tools, as in pi |
+| `66c65567`, `31b407dc` | the user's `!` command; cleanup when a Windows console closes | — | n/a: both belong to the interactive host |
+| `1866e2fd`, `1e0cc0cc`, `75ca6e7d`, `da7e26cc` | output limits per tool, `flushDir`, `listDir`, long lines, all in durable | — | later: the durable catch-up |
+
+Differences from pi found on the way:
+
+- Once the shell had exited, neither an abort nor a timeout reached the background processes that
+  kept its output open, and the call waited for them. They are killed now. Those the kill cannot
+  reach (in a session of their own) stop holding the call after a second; pi reads on until they
+  pause.
+- On Windows an abort or a timeout left the programs of Git Bash running: it starts them from a copy
+  of itself that exits, so `taskkill /T` finds no way to them. With the command in `PI_BASH_COMMAND`
+  that includes a command that is a single program. A command now runs in a job object, which is
+  ended with it; what a command that ended leaves in the background keeps running, as before.
+  A program that asks to leave the job (`CREATE_BREAKAWAY_FROM_JOB`) is refused: a job that allows it
+  loses the programs of Git Bash, which then leave it too (measured).
+- An environment replaced by an empty one was the host's whole environment, since `exec` takes nil
+  for "inherit" (`LocalEnv` and durable's `Local`).
+- The size in "Showing last 50.0KB of line 2 (line is …)" is that line's; pi gives 0B when the output
+  ends with a newline.
+- A host's own `BashOperations` for `powershell` still get the UTF-8 prefix, which pi adds only for
+  its local ones, and neither the exit suffix nor the telemetry setting.
+
+Compared with pi's own accumulator at `bd6ea5c9`, run in node: 6,000 random outputs give the same
+text, counts and script output; the capture in `coding/testdata/fulloutput` moves to that commit with
+five more rows. The exit codes are pi's table run in PowerShell 5.1 and 7.
+53 mutants, nine of them on Linux only; the gaps they showed in the tests are closed.
+
+Gate: `gofmt`, `go vet ./...` for both systems, `go test ./...`; `go test -race` on the shell tests;
+the tests of `coding`, `durable/tools`, `durable/env` and `internal/proc` built for linux and run
+under WSL.

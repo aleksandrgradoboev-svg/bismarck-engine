@@ -1,6 +1,6 @@
 {
-	"sha": "3dd803d7e",
-	"node": "v26.4.0",
+	"sha": "bd6ea5c9",
+	"node": "v24.18.0",
 	"rows": [
 		{
 			"name": "small output, no temp file",
@@ -428,6 +428,132 @@
 			},
 			"full": {
 				"content": "abcde",
+				"truncated": false
+			}
+		},
+		{
+			"name": "one over-long line after a short one",
+			"chunks": [
+				"66697273740a",
+				"797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979",
+				"454e440a"
+			],
+			"maxBytes": 10,
+			"readMax": 1048576,
+			"snapshot": {
+				"content": "yyyyyyyEND",
+				"truncated": true,
+				"truncatedBy": "bytes",
+				"totalLines": 2,
+				"totalBytes": 70,
+				"outputLines": 1,
+				"outputBytes": 10,
+				"lastLinePartial": true,
+				"tempFile": true,
+				"tempFileBeforeFinish": true
+			},
+			"full": {
+				"content": "first\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyEND\n",
+				"truncated": false
+			}
+		},
+		{
+			"name": "an over-long line before a blank line",
+			"chunks": [
+				"66697273740a",
+				"797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979",
+				"454e440a0a"
+			],
+			"maxBytes": 10,
+			"readMax": 1048576,
+			"snapshot": {
+				"content": "yyyyyyEND\n",
+				"truncated": true,
+				"truncatedBy": "bytes",
+				"totalLines": 3,
+				"totalBytes": 71,
+				"outputLines": 2,
+				"outputBytes": 10,
+				"lastLinePartial": true,
+				"tempFile": true,
+				"tempFileBeforeFinish": true
+			},
+			"full": {
+				"content": "first\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyEND\n\n",
+				"truncated": false
+			}
+		},
+		{
+			"name": "an over-long line before CRLF blank lines",
+			"chunks": [
+				"66697273740d0a",
+				"797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979",
+				"454e440d0a0d0a"
+			],
+			"maxBytes": 10,
+			"readMax": 1048576,
+			"snapshot": {
+				"content": "yyyyEND\r\n\r",
+				"truncated": true,
+				"truncatedBy": "bytes",
+				"totalLines": 3,
+				"totalBytes": 74,
+				"outputLines": 2,
+				"outputBytes": 10,
+				"lastLinePartial": true,
+				"tempFile": true,
+				"tempFileBeforeFinish": true
+			},
+			"full": {
+				"content": "first\r\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyEND\r\n\r\n",
+				"truncated": false
+			}
+		},
+		{
+			"name": "an over-long line still in the tail before a blank line",
+			"chunks": [
+				"66697273740a797979797979797979797979454e440a0a"
+			],
+			"maxBytes": 10,
+			"readMax": 1048576,
+			"snapshot": {
+				"content": "yyyyyyEND\n",
+				"truncated": true,
+				"truncatedBy": "bytes",
+				"totalLines": 3,
+				"totalBytes": 23,
+				"outputLines": 2,
+				"outputBytes": 10,
+				"lastLinePartial": true,
+				"tempFile": true,
+				"tempFileBeforeFinish": true
+			},
+			"full": {
+				"content": "first\nyyyyyyyyyyyyEND\n\n",
+				"truncated": false
+			}
+		},
+		{
+			"name": "an over-long line before text",
+			"chunks": [
+				"7979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979790a7a0a0a"
+			],
+			"maxBytes": 10,
+			"readMax": 1048576,
+			"snapshot": {
+				"content": "z\n\n",
+				"truncated": true,
+				"truncatedBy": "bytes",
+				"totalLines": 3,
+				"totalBytes": 64,
+				"outputLines": 2,
+				"outputBytes": 3,
+				"lastLinePartial": false,
+				"tempFile": true,
+				"tempFileBeforeFinish": true
+			},
+			"full": {
+				"content": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\nz\n\n",
 				"truncated": false
 			}
 		}

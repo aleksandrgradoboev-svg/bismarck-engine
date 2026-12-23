@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/proc"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/realpath"
 )
 
@@ -370,7 +371,7 @@ func (e *LocalEnv) Exec(ctx context.Context, command string, options *ShellExecO
 		return ShellResult{}, err
 	}
 
-	shell, shellArgs, useStdin, err := getShellConfig()
+	shell, err := getShellConfig()
 	if err != nil {
 		return ShellResult{}, err
 	}
@@ -382,16 +383,7 @@ func (e *LocalEnv) Exec(ctx context.Context, command string, options *ShellExecO
 		defer cancel()
 	}
 
-	var cmd *exec.Cmd
-	// Legacy WSL bash takes the command on stdin (`bash -s`); otherwise it is
-	// the final argv entry (`bash -c <command>`). Same split as the bash tool.
-	if useStdin {
-		cmd = exec.CommandContext(runCtx, shell, shellArgs...)
-		cmd.Stdin = strings.NewReader(command)
-	} else {
-		cmd = exec.CommandContext(runCtx, shell, append(shellArgs, command)...)
-	}
-
+	cmd := exec.CommandContext(runCtx, shell.Path, shell.CommandArgs(command)...)
 	dir := options.Cwd
 	if dir == "" {
 		dir = e.Cwd()
@@ -400,6 +392,7 @@ func (e *LocalEnv) Exec(ctx context.Context, command string, options *ShellExecO
 	}
 	cmd.Dir = dir
 	cmd.Env = execEnviron(options)
+	shell.Deliver(cmd, command)
 
 	var stdout, stderr strings.Builder
 	cmd.Stdout = chunkWriter(&stdout, options.OnStdout)
@@ -410,7 +403,11 @@ func (e *LocalEnv) Exec(ctx context.Context, command string, options *ShellExecO
 	setProcessGroup(cmd)
 	cmd.Cancel = func() error { return killProcessTree(cmd) }
 
-	runErr := cmd.Run()
+	runErr := proc.Start(cmd)
+	if runErr == nil {
+		runErr = cmd.Wait()
+		proc.Release(cmd)
+	}
 	result := ShellResult{Stdout: stdout.String(), Stderr: stderr.String()}
 	if runErr != nil {
 		var exitErr *exec.ExitError
@@ -468,7 +465,8 @@ func exitCode(state *os.ProcessState) int {
 // inherit by default, with explicit entries overriding inherited ones.
 func execEnviron(options *ShellExecOptions) []string {
 	inherit := options.InheritEnv == nil || *options.InheritEnv
-	var env []string
+	// Never nil, which exec takes for the inherited environment.
+	env := []string{}
 	if inherit {
 		env = os.Environ()
 	}

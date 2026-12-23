@@ -2392,23 +2392,10 @@ whose zero means the SDKs' default (`retryFromOptions` maps anything not
 positive to 600s). An explicit zero cannot be expressed without making the field a
 pointer, and it would only reproduce a configuration that fails every request.
 
-**D90 — a shell's full output that cannot be saved fails the call; pi can
-crash or hang instead.** pi's OutputAccumulator writes the full output to a
-temp file through a WriteStream with no 'error' listener until `closeTempFile`
-attaches one at finish. An error before then (the temp directory missing or
-unwritable, a write failing while the command runs, ENOSPC or EFBIG) is an
-unhandled 'error' event: the process exits (interactive pi prints "pi exiting
-due to uncaughtException"), or, with the exception swallowed, the call never
-settles. An error after it (a create that happens only at finish, a write queued
-after the command exited) rejects `closeTempFile` and fails the call with the
-stream's error. pi never returns a success with missing data. The port keeps
-the first error, writes nothing after it, and always fails the call at finish,
-before the abort, timeout and exit-code checks as pi's `finishOutput` orders
-them, with the cause and how to fix it: "could not save the full command
-output: <cause>; point TMPDIR (TMP on Windows) at a writable directory with
-free space" (`coding/tools.go`, `da98715`). Measured against pi's own
-accumulator and bash tool at `3dd803d7e`.
-
+**D90 — CLOSED 2026-12-23.** A shell's full output that could not be saved
+failed the call here, where pi could crash or hang. pi now keeps the output and
+says why the file is missing (`943a99e3c`, `8209929fb`), and so does the port
+(`docs/sync-v1.10.0.md`, 8).
 
 ## Open re-judgements
 

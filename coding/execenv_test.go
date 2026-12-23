@@ -273,7 +273,7 @@ func TestLocalEnvFileSystemRoundTrip(t *testing.T) {
 }
 
 func TestLocalEnvExec(t *testing.T) {
-	if _, _, _, err := getShellConfig(); err != nil {
+	if _, err := getShellConfig(); err != nil {
 		t.Skipf("no shell available: %v", err)
 	}
 	dir := t.TempDir()
@@ -327,7 +327,7 @@ func TestLocalEnvExecSignalKilledExitCode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX signals; upstream skips this case on win32")
 	}
-	if _, _, _, err := getShellConfig(); err != nil {
+	if _, err := getShellConfig(); err != nil {
 		t.Skipf("no shell available: %v", err)
 	}
 	env := NewLocalEnv(t.TempDir())
@@ -549,5 +549,20 @@ func TestLocalEnvReadTextLinesStopsAtMaxLines(t *testing.T) {
 	lines, err := env.ReadTextLines(ctx, "f.txt", 2)
 	if err != nil || len(lines) != 2 || lines[1] != "two" {
 		t.Fatalf("ReadTextLines(maxLines=2) = %#v, %v", lines, err)
+	}
+}
+
+// Beyond pi: an environment that is replaced by nothing is empty, not the
+// host's, and a long command runs whole (upstream 4b9d057f, #12340).
+func TestLocalEnvExecWithAnEmptyEnvironment(t *testing.T) {
+	if _, err := getShellConfig(); err != nil {
+		t.Skip("no shell: ", err)
+	}
+	t.Setenv("PI_EXECENV_INHERITED_TEST", "host")
+	inherit := false
+	command := "printf '%s ' \"${PI_EXECENV_INHERITED_TEST-unset}\"; # " + strings.Repeat("a ", 10_000) + "\nprintf done"
+	res, err := NewLocalEnv(t.TempDir()).Exec(context.Background(), command, &ShellExecOptions{InheritEnv: &inherit})
+	if err != nil || res.Stdout != "unset done" {
+		t.Fatalf("Exec = %+v, %v", res, err)
 	}
 }

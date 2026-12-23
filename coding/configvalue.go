@@ -161,13 +161,9 @@ func runConfigCommand(command string) (string, bool) {
 	defer cancel()
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		if shell, args, useStdin, err := getShellConfig(); err == nil {
-			if useStdin {
-				cmd = exec.CommandContext(ctx, shell, args...)
-				cmd.Stdin = strings.NewReader(command)
-			} else {
-				cmd = exec.CommandContext(ctx, shell, append(append([]string{}, args...), command)...)
-			}
+		if shell, err := getShellConfig(); err == nil {
+			cmd = exec.CommandContext(ctx, shell.Path, shell.CommandArgs(command)...)
+			shell.Deliver(cmd, command)
 		} else {
 			cmd = exec.CommandContext(ctx, "cmd.exe", "/d", "/s", "/c", command)
 		}

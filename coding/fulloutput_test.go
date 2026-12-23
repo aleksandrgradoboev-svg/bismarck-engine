@@ -3,10 +3,7 @@ package coding
 import (
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -44,7 +41,7 @@ type fullOutputRow struct {
 
 func loadFullOutputCapture(t *testing.T) (sha string, rows []fullOutputRow) {
 	t.Helper()
-	data, err := os.ReadFile("testdata/fulloutput/fulloutput-3dd803d7e.json")
+	data, err := os.ReadFile("testdata/fulloutput/fulloutput-bd6ea5c9.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,9 +87,7 @@ func TestOutputAccumulatorSnapshotMatchesPi(t *testing.T) {
 			tempFileBeforeFinish := acc.snapshot(false).fullOutputPath != ""
 			acc.finish()
 			snap := acc.snapshot(true)
-			if err := acc.closeTempFile(); err != nil {
-				t.Fatal(err)
-			}
+			acc.closeTempFile()
 			tr := snap.truncation
 			got := accumulatorSnapshot{
 				Content: snap.content, Truncated: tr.Truncated, TruncatedBy: tr.TruncatedBy,
@@ -118,9 +113,7 @@ func TestOutputAccumulatorReadFullOutputMatchesPi(t *testing.T) {
 			acc := replayRow(t, row)
 			acc.finish()
 			acc.snapshot(true)
-			if err := acc.closeTempFile(); err != nil {
-				t.Fatal(err)
-			}
+			acc.closeTempFile()
 			content, truncated, err := acc.readFullOutput(row.ReadMax)
 			if err != nil {
 				t.Fatal(err)
@@ -130,38 +123,4 @@ func TestOutputAccumulatorReadFullOutputMatchesPi(t *testing.T) {
 			}
 		})
 	}
-}
-
-// A temp file the output cannot be saved to fails the call where pi's
-// closeTempFile rejects with its stream's error (D90). Nothing is written after
-// the first error.
-func TestOutputAccumulatorReportsTempFileErrors(t *testing.T) {
-	t.Run("the file cannot be created", func(t *testing.T) {
-		missing := filepath.Join(t.TempDir(), "missing")
-		t.Setenv("TMPDIR", missing)
-		t.Setenv("TMP", missing) // os.TempDir reads TMP/TEMP on Windows
-		t.Setenv("TEMP", missing)
-		acc := newOutputAccumulator(2, 1000, "pi-test")
-		acc.append([]byte("1\n2\n3\n")) // three lines pass maxLines
-		acc.finish()
-		acc.snapshot(true)
-		if err := acc.closeTempFile(); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("closeTempFile() = %v, want the create error (%v)", err, fs.ErrNotExist)
-		}
-	})
-	t.Run("a write fails", func(t *testing.T) {
-		t.Setenv("TMPDIR", t.TempDir())
-		acc := newOutputAccumulator(2, 1000, "pi-test")
-		acc.append([]byte("1\n2\n3\n"))
-		if acc.tempFile == nil {
-			t.Fatal("precondition: three lines should open the temp file")
-		}
-		acc.tempFile.Close() // every later write fails
-		acc.append([]byte("4\n"))
-		acc.finish()
-		acc.snapshot(true)
-		if err := acc.closeTempFile(); !errors.Is(err, os.ErrClosed) {
-			t.Fatalf("closeTempFile() = %v, want the write error (%v)", err, os.ErrClosed)
-		}
-	})
 }

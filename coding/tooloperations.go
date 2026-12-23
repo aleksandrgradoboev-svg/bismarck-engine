@@ -9,8 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
+
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/proc"
 )
 
 // Pluggable operations for the built-in tools, ported from pi's per-tool
@@ -85,7 +86,19 @@ var ErrShellAborted = errors.New("aborted")
 // its timeout — pi's `throw new Error("timeout:<seconds>")` (bash.ts:464),
 // rendered as a typed error so the tool can recover the seconds with errors.As
 // instead of parsing a message.
-type ShellTimeoutError struct{ Seconds float64 }
+type ShellTimeoutError struct {
+	Seconds float64
+	// ShellExit is set when the shell itself exited before the deadline, so
+	// the tool was only still waiting for background processes that kept
+	// writing to its output (upstream 06aa6563, #11613).
+	ShellExit *ShellExit
+}
+
+// ShellExit is how a shell ended before its command timed out.
+type ShellExit struct {
+	Code         int
+	AfterSeconds float64
+}
 
 func (e *ShellTimeoutError) Error() string {
 	return "timeout:" + strconv.FormatFloat(e.Seconds, 'g', -1, 64)
@@ -117,9 +130,10 @@ type BashOperations struct {
 // LocalBashOperations runs commands on the local machine through the shell the
 // tool config resolves, porting pi's createLocalBashOperations (bash.ts:84).
 func LocalBashOperations(config shellToolConfig) BashOperations {
+	resolveShell := proc.CacheShell(config.resolveShell, shellExists)
 	return BashOperations{
 		Exec: func(ctx context.Context, command, cwd string, options BashExecOptions) (*int, error) {
-			shell, shellArgs, useStdin, err := config.resolveShell()
+			shell, err := resolveShell()
 			if err != nil {
 				return nil, err
 			}
@@ -132,17 +146,14 @@ func LocalBashOperations(config shellToolConfig) BashOperations {
 				runCtx, cancel = context.WithTimeout(ctx, time.Duration(options.TimeoutSeconds*float64(time.Second)))
 				defer cancel()
 			}
-			// Legacy WSL bash takes the command on stdin (`bash -s`); otherwise it
-			// is the final argv entry (`bash -c <command>`).
-			var cmd *exec.Cmd
-			if useStdin {
-				cmd = exec.CommandContext(runCtx, shell, shellArgs...)
-				cmd.Stdin = strings.NewReader(command)
-			} else {
-				cmd = exec.CommandContext(runCtx, shell, append(shellArgs, command)...)
+			env := options.Env
+			if config.prepareLocal != nil {
+				command, env = config.prepareLocal(shell, command, env)
 			}
+			cmd := exec.CommandContext(runCtx, shell.Path, shell.CommandArgs(command)...)
 			cmd.Dir = cwd
-			cmd.Env = options.Env
+			cmd.Env = env
+			shell.Deliver(cmd, command)
 			// Own process group, and on cancel/timeout kill the whole tree so
 			// backgrounded grandchildren don't survive (port of pi).
 			setProcessGroup(cmd)
@@ -152,9 +163,9 @@ func LocalBashOperations(config shellToolConfig) BashOperations {
 			// fds shortly after Wait returns so we never hang.
 			cmd.WaitDelay = time.Second
 
-			runErr := runBashCommand(cmd, onDataWriter(options.OnData))
+			exited, runErr := runBashCommand(runCtx, cmd, onDataWriter(options.OnData))
 
-			return classifyShellRun(ctx.Err(), runCtx.Err(), runErr, options.TimeoutSeconds)
+			return classifyShellRun(ctx.Err(), runCtx.Err(), runErr, options.TimeoutSeconds, exited)
 		},
 	}
 }
@@ -171,12 +182,20 @@ func LocalBashOperations(config shellToolConfig) BashOperations {
 //   - A signal-killed child takes 128 + the signal number (pi a8b3dd199,
 //     bash.ts:139 `exitCode ?? (signalCode ? 128 + signals[signalCode] : 1)`),
 //     so the termination is never mistaken for a clean exit.
-func classifyShellRun(ctxErr, runCtxErr, runErr error, timeoutSeconds float64) (*int, error) {
+func classifyShellRun(ctxErr, runCtxErr, runErr error, timeoutSeconds float64, exited *time.Duration) (*int, error) {
 	if ctxErr != nil {
 		return nil, ErrShellAborted
 	}
 	if runCtxErr == context.DeadlineExceeded {
-		return nil, &ShellTimeoutError{Seconds: timeoutSeconds}
+		timeout := &ShellTimeoutError{Seconds: timeoutSeconds}
+		if exited != nil {
+			timeout.ShellExit = &ShellExit{AfterSeconds: bashWallTimeSeconds(*exited)}
+			var exitErr *exec.ExitError
+			if errors.As(runErr, &exitErr) {
+				timeout.ShellExit.Code = exitCode(exitErr.ProcessState)
+			}
+		}
+		return nil, timeout
 	}
 	if runErr != nil {
 		var exitErr *exec.ExitError

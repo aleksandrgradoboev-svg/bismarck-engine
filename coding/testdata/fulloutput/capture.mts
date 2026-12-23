@@ -4,11 +4,13 @@
 // TestOutputAccumulatorReadFullOutputMatchesPi in package coding.
 //
 //   node --experimental-strip-types capture.mts <extraction> <out.json> <sha>
-//   e.g. ... capture.mts <dir> fulloutput-3dd803d7e.json 3dd803d7e
+//   e.g. ... capture.mts <dir> fulloutput-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds packages/coding-agent at <sha> (`git archive <sha>
-// packages/coding-agent/src/core/tools`); output-accumulator.ts imports only
-// node builtins and truncate.ts, which imports nothing.
+// packages/coding-agent/src/core/tools
+// packages/coding-agent/src/utils/output-files.ts`); output-accumulator.ts
+// imports only node builtins, truncate.ts and output-files.ts, which import
+// nothing else.
 //
 // Each row appends its chunks (hex), notes whether the accumulator has opened
 // a temp file yet, finishes, takes the bash tool's snapshot
@@ -52,6 +54,12 @@ const rows: Row[] = [
 	{ name: "invalid bytes count decoded", chunks: ["ffffff"], maxBytes: 8, readMax: MiB },
 	// 8 raw bytes, 5 decoded: only the raw count passes maxBytes.
 	{ name: "a byte-order mark counts in the raw bytes", chunks: ["efbbbf" + ascii("abcde")], maxBytes: 5, readMax: MiB },
+	// The rolling tail holds 2 to 4 times maxBytes: longer lines lose their start.
+	{ name: "one over-long line after a short one", chunks: [ascii("first\n"), ascii("y".repeat(60)), ascii("END\n")], maxBytes: 10, readMax: MiB },
+	{ name: "an over-long line before a blank line", chunks: [ascii("first\n"), ascii("y".repeat(60)), ascii("END\n\n")], maxBytes: 10, readMax: MiB },
+	{ name: "an over-long line before CRLF blank lines", chunks: [ascii("first\r\n"), ascii("y".repeat(60)), ascii("END\r\n\r\n")], maxBytes: 10, readMax: MiB },
+	{ name: "an over-long line still in the tail before a blank line", chunks: [ascii("first\n" + "y".repeat(12) + "END\n\n")], maxBytes: 10, readMax: MiB },
+	{ name: "an over-long line before text", chunks: [ascii("y".repeat(60) + "\nz\n\n")], maxBytes: 10, readMax: MiB },
 ];
 
 const out = [];
@@ -61,7 +69,7 @@ for (const row of rows) {
 	// snapshot() without persisting names a temp file only once the
 	// accumulator has opened one, which it does as soon as the raw bytes, the
 	// decoded bytes or the lines pass its limits (shouldUseTempFile).
-	const tempFileBeforeFinish = acc.snapshot().fullOutputPath !== undefined;
+	const tempFileBeforeFinish = acc.snapshot().fullOutputFile !== undefined;
 	acc.finish();
 	const snapshot = acc.snapshot({ persistIfTruncated: true });
 	await acc.closeTempFile();
@@ -78,12 +86,12 @@ for (const row of rows) {
 			outputLines: t.outputLines,
 			outputBytes: t.outputBytes,
 			lastLinePartial: t.lastLinePartial,
-			tempFile: snapshot.fullOutputPath !== undefined,
+			tempFile: snapshot.fullOutputFile !== undefined,
 			tempFileBeforeFinish,
 		},
 		full,
 	});
-	if (snapshot.fullOutputPath) fs.rmSync(snapshot.fullOutputPath);
+	if (snapshot.fullOutputFile) fs.rmSync(snapshot.fullOutputFile.path);
 }
 fs.writeFileSync(outFile, `${JSON.stringify({ sha, node: process.version, rows: out }, null, "\t")}\n`);
 console.log(`captured ${out.length} rows at ${sha} -> ${outFile}`);

@@ -5,6 +5,7 @@ package coding
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
@@ -61,6 +62,9 @@ func splitLinesForCounting(content string) []string {
 	}
 	return lines
 }
+
+func isBlankLine(line string) bool    { return jstext.Trim(line) == "" }
+func isNotBlankLine(line string) bool { return !isBlankLine(line) }
 
 // TruncateHead keeps the first N lines/bytes (for file reads).
 func TruncateHead(content string, maxLines, maxBytes int) TruncationResult {
@@ -135,10 +139,17 @@ func TruncateTail(content string, maxLines, maxBytes int) TruncationResult {
 		}
 		if outBytes+lineBytes > maxBytes {
 			truncatedBy = "bytes"
-			if len(out) == 0 {
-				truncated := truncateStringToBytesFromEnd(lines[i], maxBytes)
+			// When nothing or only blank lines come after a line over the
+			// limit, its end is shown: the output is not just the blank lines
+			// (upstream 9e960921, #12350).
+			remaining := maxBytes - outBytes
+			if len(out) > 0 {
+				remaining--
+			}
+			if len(out) == 0 || (remaining > 0 && !isBlankLine(lines[i]) && !slices.ContainsFunc(out, isNotBlankLine)) {
+				truncated := truncateStringToBytesFromEnd(lines[i], remaining)
 				out = append([]string{truncated}, out...)
-				outBytes = len(truncated)
+				outBytes += lineBytes - len(lines[i]) + len(truncated)
 				lastLinePartial = true
 			}
 			break

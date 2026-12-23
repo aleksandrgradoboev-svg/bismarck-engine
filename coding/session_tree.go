@@ -524,6 +524,7 @@ func unmarshalSessionMessage(raw json.RawMessage) (ai.Message, bool) {
 			Cancelled          bool   `json:"cancelled"`
 			Truncated          bool   `json:"truncated"`
 			FullOutputPath     string `json:"fullOutputPath"`
+			FullOutputError    string `json:"fullOutputError"`
 			Timestamp          int64  `json:"timestamp"`
 			ExcludeFromContext bool   `json:"excludeFromContext"`
 		}
@@ -533,7 +534,7 @@ func unmarshalSessionMessage(raw json.RawMessage) (ai.Message, bool) {
 		if m.ExcludeFromContext {
 			return nil, false
 		}
-		text := bashExecutionToText(m.Command, m.Output, m.ExitCode, m.Cancelled, m.Truncated, m.FullOutputPath)
+		text := bashExecutionToText(m.Command, m.Output, m.ExitCode, m.Cancelled, m.Truncated, m.FullOutputPath, m.FullOutputError)
 		return ai.UserMessage{Content: ai.ContentList{ai.TextContent{Text: text}}, Timestamp: m.Timestamp}, true
 	case "custom":
 		var m struct {
@@ -573,7 +574,7 @@ func unmarshalSessionMessage(raw json.RawMessage) (ai.Message, bool) {
 
 // bashExecutionToText ports pi's bashExecutionToText (messages.ts:148-167):
 // the user-facing text a bashExecution message renders to in LLM context.
-func bashExecutionToText(command, output string, exitCode *int, cancelled, truncated bool, fullOutputPath string) string {
+func bashExecutionToText(command, output string, exitCode *int, cancelled, truncated bool, fullOutputPath, fullOutputError string) string {
 	text := "Ran `" + command + "`\n"
 	if output != "" {
 		text += "```\n" + output + "\n```"
@@ -585,8 +586,17 @@ func bashExecutionToText(command, output string, exitCode *int, cancelled, trunc
 	} else if exitCode != nil && *exitCode != 0 {
 		text += fmt.Sprintf("\n\nCommand exited with code %d", *exitCode)
 	}
-	if truncated && fullOutputPath != "" {
-		text += "\n\n[Output truncated. Full output: " + fullOutputPath + "]"
+	if truncated {
+		// Where the full output is, or why it could not be saved (pi
+		// bashTruncationNote, 943a99e3).
+		switch {
+		case fullOutputPath != "":
+			text += "\n\n[Output truncated. Full output: " + fullOutputPath + "]"
+		case fullOutputError != "":
+			text += "\n\n[Output truncated. Could not save the full output: " + fullOutputError + "]"
+		default:
+			text += "\n\n[Output truncated]"
+		}
 	}
 	return text
 }

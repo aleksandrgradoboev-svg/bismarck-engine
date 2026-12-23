@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -44,7 +45,7 @@ func TestBashDrainKeepsOutputWhileTheSinkIsSlow(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestBashDrainHelperProcess$")
 	cmd.Env = append(os.Environ(), "BASH_DRAIN_HELPER=1")
 	sink := &slowSink{delay: 3 * bashExitStdioGrace / 2}
-	if err := runBashCommand(cmd, sink); err != nil {
+	if _, err := runBashCommand(context.Background(), cmd, sink); err != nil {
 		t.Fatal(err)
 	}
 	out := string(sink.data)
