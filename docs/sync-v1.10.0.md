@@ -69,9 +69,9 @@ listed in the commit are caught.
 | `4a8b60bc3` | `maxMessageBytes` on JSON replies; error bodies read only to the excerpt | `mcp/streamablehttp.go` | JSON limit ported; BOM dropped (also at the start of an SSE stream, as TextDecoder does); the error excerpt was already bounded, test added |
 | `f40984747` | a stream failing the size limit is cancelled | — | already so (`consumeSSE` defers `body.Close`); test added |
 
-Next parts of the MCP batch: the stateless protocol 2026-07-28 (`981a5ee96`, hooks `57310f8ce`),
-then content, naming and config (`76c040a2a`, `1acc72acd`, `356798725`, `3775f0fa2`, `cce88ce41`,
-`502cda253`, `9171697c0`, `9e870f6f0`).
+Next parts of the MCP batch: the stateless protocol (§4), then content, naming and config
+(`76c040a2a`, `1acc72acd`, `356798725`, `3775f0fa2`, `cce88ce41`, `502cda253`, `9171697c0`,
+`9e870f6f0`).
 
 n/a for the whole batch: OAuth (`bb266bf35`, `797e122cb`, `63ea042ce`, `22444492a`, `05ef087bc`,
 `268d21d13`, `39e6cd7da`, `908aa7b74`; the engine's MCP has no OAuth), the CLI and UI of
@@ -82,3 +82,37 @@ n/a for the whole batch: OAuth (`bb266bf35`, `797e122cb`, `63ea042ce`, `22444492
 Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `mcp` and
 `coding/mcpext` (WinLibs); the `mcp` tests built for linux and run under WSL; `GOOS=linux go
 build ./...`, `GOOS=windows go vet ./...`.
+
+## 4. MCP, part two: the stateless protocol 2026-07-28 (2026-12-23)
+
+Files: `packages/mcp/src/{client,config}.ts`, `protocol/{stateless,http-headers,types}.ts`,
+`transports/{streamable-http,transport}.ts`, `extensions/mcp/runtime.ts`, `core/mcp-servers.ts`.
+Later commits of the range that touch these files are either in §3 or in the next part.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `356d346e4`, `d9ebb4125` | first version of the stateless protocol and its revert | — | n/a: superseded by `981a5ee96` |
+| `981a5ee96` | MCP `2026-07-28`: `server/discover` for servers that reject `initialize`, `_meta` on every request, input rounds, `Mcp-*` headers, `subscriptions/listen` | `mcp/{client,stateless,httpheaders,streamablehttp,transport,types}.go` | ported with pi's cases. `McpTransport.sendsHeaders` is the optional interface `HeaderSender`; a subscription has `Done()`/`Err()` for pi's `closed` promise |
+| `981a5ee96`, the extension | `protocol` in `mcp.json`, a rejected stdio server started once more, tool changes followed on a subscription, `logLevel` when a log is kept | `coding/mcpext/{config,connection}.go` | ported with pi's cases |
+| `57310f8ce` | `capabilities.extensions`, `onExtensionResult` | `mcp/client.go` | ported (`RequestOptions.OnExtensionResult`) |
+
+**DIVERGENCES:**
+
+- `"protocol": "auto"` written out also starts a rejected stdio server again. pi does so only when
+  the field is absent, though it documents `auto` as the default.
+- An integer argument goes into its `Mcp-Param-*` header as the body spells it. pi's
+  `String(value)` works on a double; past 2^53 the body here keeps digits a double would lose, and
+  the header would no longer match.
+- `InitializeRejectedError` unwraps to the server's answer to `initialize`, so `errors.As` finds
+  the `*Error` or `*HTTPError` it found before.
+- The conformance client (`test/mcp-conformance`) is not ported; it runs the official suite from
+  npm in pi's CI.
+
+**API:** `Connect` to a server that rejects `initialize` sends one more request
+(`server/discover`), and fails with `*InitializeRejectedError` when that fails too.
+
+28 mutants of the port; the four the ported cases let through got tests of their own.
+
+Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `mcp` and
+`coding/mcpext` (WinLibs); both packages' tests built for linux and run under WSL; `GOOS=linux go
+build ./...`.
