@@ -43,6 +43,36 @@ func TestStdioTransportKillsChildrenHoldingThePipesAfterTheServerExited(t *testi
 	}
 }
 
+// The OnClose listeners have run when Close returns, however slow they are,
+// and one that calls Close itself does not block.
+func TestStdioTransportCloseReturnsAfterItsListeners(t *testing.T) {
+	transport := NewStdioTransport(StdioTransportOptions{
+		Command:      os.Args[0],
+		Env:          map[string]string{"MCP_TEST_SERVER": "exiting-parent"},
+		CloseTimeout: 100 * time.Millisecond,
+	})
+	var closeEvents atomic.Int32
+	transport.OnClose(func() {
+		time.Sleep(100 * time.Millisecond)
+		_ = transport.Close()
+		closeEvents.Add(1)
+	})
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	helperPID(t, transport)
+	done := make(chan struct{})
+	go func() { _ = transport.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close still pending after 10s")
+	}
+	if n := closeEvents.Load(); n != 1 {
+		t.Errorf("close events = %d, want 1", n)
+	}
+}
+
 // pi's "kills the children of a server that exited on its own, before any
 // close" (99b4e678e).
 func TestStdioTransportKillsTheChildrenOfAServerThatExitedOnItsOwn(t *testing.T) {
@@ -51,7 +81,8 @@ func TestStdioTransportKillsTheChildrenOfAServerThatExitedOnItsOwn(t *testing.T)
 		Env:     map[string]string{"MCP_TEST_SERVER": "exiting-wrapper"},
 	})
 	var closed atomic.Bool
-	transport.OnClose(func() { closed.Store(true) })
+	// A listener may close the transport of a server that ended on its own.
+	transport.OnClose(func() { _ = transport.Close(); closed.Store(true) })
 	if err := transport.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}

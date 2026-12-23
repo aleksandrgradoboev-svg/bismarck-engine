@@ -212,6 +212,14 @@ func (r *reportLog) all() []error {
 	return append([]error(nil), r.reports...)
 }
 
+// both is all and allInfos of one moment: a report that arrives between two
+// separate calls would be in the second list only.
+func (r *reportLog) both() ([]error, []durable.ReportInfo) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]error(nil), r.reports...), append([]durable.ReportInfo(nil), r.infos...)
+}
+
 func (r *reportLog) allInfos() []durable.ReportInfo {
 	r.mu.Lock()
 	defer r.mu.Unlock()
