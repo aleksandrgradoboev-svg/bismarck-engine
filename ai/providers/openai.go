@@ -11,7 +11,10 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
@@ -79,7 +82,7 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 		}
 		// The blocks accumulating out of the SSE deltas, and the two closures that
 		// publish them. They live above fail because fail reports output, the same
-		// reason pi hoists streamedReasoningDetails / applyStreamedReasoningDetails
+		// reason pi hoists streamedReasoningDetails / applyStreamedReplayData
 		// above its try (upstream 7aab6c26e). The rest of the streaming state is
 		// declared with the loop that fills it.
 		var thinkBuilder *blockBuilder
@@ -90,6 +93,10 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 		// 7aab6c26e, so a signature already in the slot (the reasoning field name)
 		// is replaced rather than extended.
 		var thinkingDetails []json.RawMessage
+		// GitHub Copilot sends one opaque value per reasoning segment; the
+		// latest is replayed with the concatenated text, in the field the
+		// reasoning last came in (upstream ede8bdca0).
+		var thinkingOpaque, thinkingField string
 		var order []*blockBuilder
 		materialize := func() {
 			content := make(ai.ContentList, len(order))
@@ -98,16 +105,23 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 			}
 			output.Content = content
 		}
-		// applyStreamedReasoningDetails serializes the sequence into the thinking
-		// block's signature. reasoning_details are replay metadata, not a visible
-		// stream delta, so pi does this exactly twice — once where the block is
-		// finalized and once on the failure path — instead of on every arrival
-		// (upstream 7aab6c26e).
-		applyStreamedReasoningDetails := func() {
-			if thinkBuilder == nil || len(thinkingDetails) == 0 {
+		// applyStreamedReplayData serializes the replay data into the thinking
+		// block's signature: the reasoning_details, else the opaque value, else
+		// the field name the block was opened with. It is replay metadata, not a
+		// visible stream delta, so pi does this exactly twice — once where the
+		// block is finalized and once on the failure path — instead of on every
+		// arrival (upstream 7aab6c26e).
+		applyStreamedReplayData := func() {
+			switch {
+			case thinkBuilder == nil:
+				return
+			case len(thinkingDetails) > 0:
+				thinkBuilder.thinkingSig = marshalOpenAIReasoningDetails(thinkingDetails)
+			case thinkingOpaque != "":
+				thinkBuilder.thinkingSig = encodeOpaqueSignature(thinkingField, thinkingOpaque)
+			default:
 				return
 			}
-			thinkBuilder.thinkingSig = marshalOpenAIReasoningDetails(thinkingDetails)
 			// pi assigns straight onto the block inside its live output object;
 			// Go's output.Content is a snapshot of the builders, so republish.
 			materialize()
@@ -116,13 +130,13 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 			// pi's catch block signs any thinking block still in output.content
 			// before reporting it, which is what keeps an aborted stream's replay
 			// data intact now that nothing writes it per delta (upstream 7aab6c26e).
-			applyStreamedReasoningDetails()
+			applyStreamedReplayData()
 			if ctx != nil && ctx.Err() != nil {
 				output.StopReason = ai.StopAborted
 			} else {
 				output.StopReason = ai.StopError
 			}
-			output.ErrorMessage = err.Error()
+			output.ErrorMessage = providerErrorText(err)
 			stream.Push(ai.AssistantMessageEvent{Type: ai.EventError, Reason: output.StopReason, Error: output})
 			stream.End()
 		}
@@ -258,7 +272,7 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 		// The SDK's buildURL makes the request URL with `new URL(...)` before
 		// anything else about the request, and fetch sends what that makes of
 		// it (requestURL).
-		url, err := requestURL(sdkJoinURL(baseURL, "/chat/completions"))
+		url, err := openaiRequestURL(baseURL, "/chat/completions")
 		if err != nil {
 			fail(err)
 			return
@@ -430,6 +444,11 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 		}
 
 		hasFinishReason := false
+		// OpenRouter's native_finish_reason, set for its models only and kept
+		// across chunks, so a trailing chunk that repeats finish_reason without
+		// it does not drop it (upstream ddf5868d2).
+		openRouter := isOpenRouterModel(model)
+		nativeFinishReason := ""
 		// responseID is pi's output.responseId, the value `||=` tests: the
 		// message stores it as a string (jsStringField), whose emptiness is not
 		// the value's falsiness (0 is "0").
@@ -480,6 +499,9 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 				output.Usage = parsed
 			}
 
+			if native, _ := jsGet(choice, "native_finish_reason").(string); openRouter && native != "" {
+				nativeFinishReason = native
+			}
 			if finishReason := jsGet(choice, "finish_reason"); jsTruthy(finishReason) {
 				output.RawStopReason = jsStringField(finishReason)
 				stopReason, errMsg, err := mapOpenAIFinishReasonValue(finishReason)
@@ -489,6 +511,9 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 				output.StopReason = stopReason
 				if errMsg != "" {
 					output.ErrorMessage = errMsg
+				}
+				if nativeFinishReason != "" {
+					applyOpenRouterNativeFinishReason(output, finishReason, nativeFinishReason)
 				}
 				hasFinishReason = true
 			}
@@ -518,6 +543,7 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 				if model.Provider == "opencode-go" && reasoningSig == "reasoning" {
 					reasoningSig = "reasoning_content"
 				}
+				thinkingField = reasoningSig
 				if thinkBuilder == nil {
 					thinkBuilder = &blockBuilder{kind: "thinking", thinkingSig: reasoningSig}
 					order = append(order, thinkBuilder)
@@ -529,6 +555,21 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 				stream.Push(ai.AssistantMessageEvent{Type: ai.EventThinkingDelta, ContentIndex: indexOf(thinkBuilder), Delta: reasoningDelta, Partial: output.Clone()})
 			}
 
+			// Replay metadata opens a thinking block on its own (pi
+			// ensureThinkingBlock("")), whose visible thinking stays empty.
+			openReplayBlock := func() {
+				if thinkBuilder == nil {
+					thinkBuilder = &blockBuilder{kind: "thinking"}
+					order = append(order, thinkBuilder)
+					materialize()
+					stream.Push(ai.AssistantMessageEvent{Type: ai.EventThinkingStart, ContentIndex: indexOf(thinkBuilder), Partial: output.Clone()})
+				}
+			}
+			if opaque, _ := jsGet(d, "reasoning_opaque").(string); opaque != "" {
+				openReplayBlock()
+				thinkingOpaque = opaque
+			}
+
 			// reasoning_details: OpenRouter's structured reasoning replay channel
 			// (pi :620-632, upstream b7bb00b93). Every valid detail is appended to
 			// thinkingDetails, which becomes the THINKING block's signature —
@@ -536,22 +577,16 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 			// order, so the slot holds the sequence rather than one detail per tool
 			// call. OpenRouter streams them as DELTAS, so appending is a merge —
 			// see appendOpenAIReasoningDetail. Nothing is written into the
-			// signature here: applyStreamedReasoningDetails does that once, at the
+			// signature here: applyStreamedReplayData does that once, at the
 			// end of the block (upstream 7aab6c26e). pi guards the field with
 			// `Array.isArray`, so anything else in it is ignored.
 			details, _ := jsGet(d, "reasoning_details").([]any)
 			for _, detail := range details {
-				if !isOpenAIReasoningDetailValue(detail) {
+				detail, ok := parseOpenAIReasoningDetailValue(detail)
+				if !ok {
 					continue
 				}
-				// pi ensureThinkingBlock(""): the details alone are enough to open
-				// a thinking block, whose visible thinking stays empty.
-				if thinkBuilder == nil {
-					thinkBuilder = &blockBuilder{kind: "thinking"}
-					order = append(order, thinkBuilder)
-					materialize()
-					stream.Push(ai.AssistantMessageEvent{Type: ai.EventThinkingStart, ContentIndex: indexOf(thinkBuilder), Partial: output.Clone()})
-				}
+				openReplayBlock()
 				text, err := jstext.Stringify(detail)
 				if err != nil {
 					return fmt.Errorf("writing a reasoning detail as JSON.stringify does: %w; this is a port bug, report it with the event", err)
@@ -672,7 +707,7 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 				// pi signs the block immediately before pushing thinking_end, so
 				// the sequence first becomes visible in THIS event's partial and
 				// not in any earlier one (upstream 7aab6c26e).
-				applyStreamedReasoningDetails()
+				applyStreamedReplayData()
 				stream.Push(ai.AssistantMessageEvent{Type: ai.EventThinkingEnd, ContentIndex: indexOf(b), Content: b.thinking.String(), Partial: output.Clone()})
 			case "toolCall":
 				if b.grammar != nil {
@@ -720,6 +755,9 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 					break
 				}
 			}
+		}
+		if nativeFinishReason != "" {
+			flagOpenRouterEmptyStop(output, nativeFinishReason)
 		}
 		if output.StopReason == ai.StopError {
 			msg := output.ErrorMessage
@@ -894,11 +932,17 @@ func buildOpenAIParams(model *ai.Model, req ai.TranscriptContext, opts *OpenAIOp
 			// tool call (pi :1233-1242, upstream b7bb00b93). The first thinking
 			// block whose signature parses as a sequence wins; the legacy details
 			// are only reached when no block carries one.
+			// Without either, the latest Copilot reasoning_opaque is replayed next
+			// to the text, in the field it names (upstream ede8bdca0).
 			var preservedReasoningDetails []json.RawMessage
+			var replayField, replayOpaque string
 			for _, b := range thinkingBlocks {
 				if details := parseOpenAIReasoningDetails(b.ThinkingSignature); details != nil {
 					preservedReasoningDetails = details
 					break
+				}
+				if field, opaque, ok := decodeOpaqueSignature(b.ThinkingSignature); ok {
+					replayField, replayOpaque = field, opaque
 				}
 			}
 			if len(preservedReasoningDetails) == 0 {
@@ -932,6 +976,9 @@ func buildOpenAIParams(model *ai.Model, req ai.TranscriptContext, opts *OpenAIOp
 					if len(preservedReasoningDetails) == 0 {
 						// Use the signature from the first thinking block (llama.cpp + gpt-oss).
 						signature := nonEmptyThinkingBlocks[0].ThinkingSignature
+						if replayOpaque != "" {
+							signature = replayField
+						}
 						if model.Provider == "opencode-go" && signature == "reasoning" {
 							signature = "reasoning_content"
 						}
@@ -957,6 +1004,8 @@ func buildOpenAIParams(model *ai.Model, req ai.TranscriptContext, opts *OpenAIOp
 			}
 			if len(preservedReasoningDetails) > 0 {
 				msg["reasoning_details"] = preservedReasoningDetails
+			} else if replayOpaque != "" {
+				msg["reasoning_opaque"] = replayOpaque
 			}
 
 			// DeepSeek-style providers reject replayed assistant turns that omit
@@ -1383,10 +1432,8 @@ func resolveClampedThinkingBudget(model *ai.Model, opts *OpenAIOptions, params m
 }
 
 // applyReasoningFormat sets reasoning fields per the provider's thinking format,
-// mirroring pi's openai-completions reasoning dispatch (:556-610). The switch
-// replicates pi's else-if chain exactly: note that "ant-ling" only matches when
-// an effort was requested, so ant-ling with no effort falls through to the
-// generic reasoning_effort branches at the bottom.
+// mirroring pi's openai-completions reasoning dispatch. The switch replicates
+// pi's else-if chain exactly.
 func applyReasoningFormat(params map[string]any, model *ai.Model, compat openAICompletionsCompat, level string, thinkingBudget *int) {
 	enabled := level != ""
 	switch {
@@ -1473,10 +1520,6 @@ func applyReasoningFormat(params map[string]any, model *ai.Model, compat openAIC
 		} else if off, send := offEffortOrDefault(model, "none"); send {
 			params["reasoning"] = map[string]any{"effort": off}
 		}
-	case compat.ThinkingFormat == "ant-ling" && model.Reasoning && enabled:
-		if v, ok := offOrMapped(model, level); ok {
-			params["reasoning"] = map[string]any{"effort": v}
-		}
 	case compat.ThinkingFormat == "together" && model.Reasoning:
 		params["reasoning"] = map[string]any{"enabled": enabled}
 		if enabled && compat.SupportsReasoningEffort {
@@ -1496,17 +1539,6 @@ func applyReasoningFormat(params map[string]any, model *ai.Model, compat openAIC
 			params["reasoning_effort"] = off
 		}
 	}
-}
-
-// offOrMapped returns the mapped effort value only when the model defines one
-// (ant-ling sends reasoning only for non-null mapped efforts).
-func offOrMapped(model *ai.Model, level string) (string, bool) {
-	if model.ThinkingLevelMap != nil {
-		if v, ok := model.ThinkingLevelMap[ai.ModelThinkingLevel(level)]; ok && v != nil {
-			return *v, true
-		}
-	}
-	return "", false
 }
 
 // mappedEffortOrRaw ports pi's zai reasoning_effort lookup (75b0d723):
@@ -1644,9 +1676,9 @@ func parseChunkUsage(raw any, model *ai.Model) (ai.Usage, error) {
 		Output:     jsTokenCount(outputTokens),
 		CacheRead:  jsTokenCount(cacheReadTokens),
 		CacheWrite: jsTokenCount(cacheWriteTokens),
-		// pi: `reasoning: completion_tokens_details?.reasoning_tokens || 0` —
-		// always set (0 when absent) for the completions path.
-		Reasoning:   jsTokenCount(jsOr(jsGet(jsGet(raw, "completion_tokens_details"), "reasoning_tokens"), 0.0)),
+		// Always set (0 when absent) for the completions path. GitHub Copilot
+		// reports it at the top level of usage (pi 86918f9ee).
+		Reasoning:   jsTokenCount(jsOr(jsGet(jsGet(raw, "completion_tokens_details"), "reasoning_tokens"), jsOr(jsGet(raw, "reasoning_tokens"), 0.0))),
 		TotalTokens: jsTokenCount(total),
 	}
 	ai.CalculateCost(model, &usage)
@@ -1750,20 +1782,70 @@ func mapOpenAIFinishReasonValue(reason any) (ai.StopReason, string, error) {
 // set) first, as pi's loop opens with onProviderStreamEvent — whatever the
 // item is — and then to handle, unless pi's `!chunk || typeof chunk !==
 // "object"` skips it: null and every scalar. An array is an object to typeof,
-// so it reaches handle, which reads no member off it.
+// so it reaches handle, which reads no member off it. The item is the one the
+// SDK's chat completions resource yields (normalizeChatCompletionChunk).
 func iterateOpenAISSE(body io.Reader, ctx context.Context, onEvent func(any) error, handle func(chunk any) error) error {
 	return iterateOpenAIStream(body, ctx, func(item openaiStreamItem) error {
+		chunk, err := normalizeChatCompletionChunk(item.value)
+		if err != nil {
+			return err
+		}
 		if onEvent != nil {
-			if err := onEvent(item.value); err != nil {
+			if err := onEvent(chunk); err != nil {
 				return err
 			}
 		}
-		switch item.value.(type) {
+		switch chunk.(type) {
 		case ai.OrderedObject, []any:
-			return handle(item.value)
+			return handle(chunk)
 		}
 		return nil
 	})
+}
+
+// normalizeChatCompletionChunk is openai 7.59.0's function of that name, which
+// its chat completions stream runs on every item before yielding it: each
+// entry of a `choices` array becomes `{ ...choice, finish_reason:
+// choice.finish_reason ?? null }`, so a delta that leaves finish_reason out
+// holds null, at its end. An item with no such array passes as it came. A null
+// choice throws V8's TypeError; a string or an array spreads into its indexed
+// members and any other scalar into none.
+func normalizeChatCompletionChunk(item any) (any, error) {
+	chunk, _ := item.(ai.OrderedObject)
+	at := slices.IndexFunc(chunk, func(f ai.OrderedField) bool { return f.Key == "choices" })
+	if at < 0 {
+		return item, nil
+	}
+	choices, isArray := chunk[at].Value.([]any)
+	if !isArray {
+		return item, nil
+	}
+	normalized := make([]any, len(choices))
+	for i, choice := range choices {
+		if choice == nil {
+			return nil, jsReadError(nil, "finish_reason")
+		}
+		var spread ai.OrderedObject
+		switch t := choice.(type) {
+		case ai.OrderedObject:
+			spread = slices.Clone(t)
+		case []any:
+			for n, v := range t {
+				spread = append(spread, ai.OrderedField{Key: strconv.Itoa(n), Value: v})
+			}
+		case string:
+			for n, unit := range utf16.Encode([]rune(t)) {
+				spread = append(spread, ai.OrderedField{Key: strconv.Itoa(n), Value: string(utf16.Decode([]uint16{unit}))})
+			}
+		}
+		if finish := slices.IndexFunc(spread, func(f ai.OrderedField) bool { return f.Key == "finish_reason" }); finish < 0 {
+			spread = append(spread, ai.OrderedField{Key: "finish_reason", Value: nil})
+		}
+		normalized[i] = spread
+	}
+	out := slices.Clone(chunk)
+	out[at].Value = normalized
+	return out, nil
 }
 
 // RegisterOpenAICompletions registers the openai-completions api provider.

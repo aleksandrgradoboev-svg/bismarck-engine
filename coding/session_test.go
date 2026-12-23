@@ -134,7 +134,7 @@ func TestSessionAppendSystemPrompt(t *testing.T) {
 }
 
 func TestResolveModelFromCatalog(t *testing.T) {
-	m, err := ResolveModel("anthropic/claude-sonnet-4-5")
+	m, err := ResolveModel("anthropic/claude-sonnet-5-5")
 	if err != nil {
 		t.Fatal(err)
 	}

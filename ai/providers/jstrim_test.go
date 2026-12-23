@@ -25,7 +25,7 @@ import (
 // another model's thinking is dropped, not sent as text) by
 // testdata/jstrim/capture-jstrim.mts; the contexts below are that script's.
 
-const jstrimCaptureFile = "testdata/jstrim/jstrim-e3bc05e8.json"
+const jstrimCaptureFile = "testdata/jstrim/jstrim-bd6ea5c9.json"
 
 const (
 	jsBOM = "\ufeff" // blank to JavaScript, not to strings.TrimSpace

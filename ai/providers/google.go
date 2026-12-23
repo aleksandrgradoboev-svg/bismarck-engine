@@ -71,11 +71,8 @@ func StreamSimpleGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptC
 	// openai adapters grant — do not unify them. Upstream raises it by throwing;
 	// under G3 (ai/stream.go:90) the port renders that as the stream's single
 	// terminal error event. What carries over is the PRECEDENCE: an eager throw
-	// preempts every other setup failure on this path — the thinking-level
-	// mapping below, and inside StreamGoogle the custom-fetch guard that
-	// deliberately precedes its own in-stream key check. That in-stream ordering
-	// is pi's for the full Stream path, which 8b5899dce did not touch, so it
-	// stays exactly as it is.
+	// preempts every other setup failure on this path, such as the
+	// thinking-level mapping below.
 	if g.APIKey == "" {
 		return ai.ErrorStream(model, fmt.Errorf("No API key for provider: %s", model.Provider))
 	}
@@ -103,7 +100,7 @@ func StreamSimpleGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptC
 	}
 	// pi resolves the clamped level through the model's thinkingLevelMap before
 	// picking a level or a budget (upstream af2c35223). A level that resolves to
-	// something outside Google's four standard levels is an error now, where it
+	// something outside Google's levels is an error now, where it
 	// used to fall through both tables into thinkingConfig:{includeThoughts:true}
 	// with neither thinkingLevel nor thinkingBudget.
 	effort, err := resolveGoogleThinkingLevel(model, ai.ThinkingLevel(clamped))
@@ -128,20 +125,23 @@ var (
 	// Gemini 3 Pro/Flash ids with or without a minor version, such as
 	// gemini-3-flash-preview, gemini-3.1-pro-preview and gemini-3.8-flash.
 	gemini3LevelRe = regexp.MustCompile(`gemini-3(?:\.\d+)?-(?:pro|flash)`)
-	// Gemini 4 and later, such as gemini-4-argon (pi 1692bba6, #10890).
-	gemini4LevelRe = regexp.MustCompile(`gemini-(?:[4-9]|[1-9]\d)`)
 	// Both hosted Gemma 4 naming forms: gemma-4-* and gemma4-*.
 	gemma4Re = regexp.MustCompile(`gemma-?4`)
 )
 
 // usesGoogleThinkingLevel reports whether the model uses Gemini's discrete
 // thinkingLevel control instead of the token-based thinkingBudget control (pi
-// google-shared.ts, upstream 16235fd93). It only selects the wire format: the
+// google-shared.ts, upstream 16235fd93): compat.thinkingConfig when the model
+// sets it, else the model id (ab4f5645a). It only selects the wire format: the
 // levels the model supports come from its thinkingLevelMap.
 func usesGoogleThinkingLevel(model *ai.Model) bool {
+	if format := getGoogleCompat(model).ThinkingConfig; format != nil {
+		return *format == "level"
+	}
 	id := strings.ToLower(model.ID)
+	major, isGemini := getGeminiMajorVersion(id)
 	return gemini3LevelRe.MatchString(id) ||
-		gemini4LevelRe.MatchString(id) ||
+		isGemini && major >= 4 ||
 		id == "gemini-flash-latest" ||
 		id == "gemini-flash-lite-latest" ||
 		gemma4Re.MatchString(id)
@@ -149,7 +149,7 @@ func usesGoogleThinkingLevel(model *ai.Model) bool {
 
 // toGoogleThinkingLevel maps a resolved level to Google's ThinkingLevel enum
 // value (pi toGoogleThinkingLevel). resolveGoogleThinkingLevel yields only the
-// four levels handled here; any other input returns "".
+// levels handled here; any other input returns "".
 func toGoogleThinkingLevel(level string) string {
 	switch level {
 	case "minimal":
@@ -160,6 +160,8 @@ func toGoogleThinkingLevel(level string) string {
 		return "MEDIUM"
 	case "high":
 		return "HIGH"
+	case "xhigh":
+		return "XHIGH"
 	}
 	return ""
 }
@@ -189,7 +191,7 @@ func getDisabledGoogleThinkingConfig(model *ai.Model) (map[string]any, error) {
 
 // resolveGoogleThinkingLevel ports pi resolveGoogleThinkingLevel (google-shared.ts,
 // upstream af2c35223, 16235fd93): map a supported pi level onto one of Google's
-// four standard levels. Callers handle "off" before resolving. The model's
+// levels, xhigh among them since 001ffff32. Callers handle "off" before resolving. The model's
 // thinkingLevelMap only participates when it holds a string for that level — pi
 // guards with `typeof mapped === "string"`, so an explicit null (the map's
 // "unsupported" marker) falls back to the level itself, exactly like an absent key.
@@ -204,7 +206,7 @@ func resolveGoogleThinkingLevel(model *ai.Model, level ai.ThinkingLevel) (string
 		resolved = strings.ToLower(*mapped)
 	}
 	switch resolved {
-	case "minimal", "low", "medium", "high":
+	case "minimal", "low", "medium", "high", "xhigh":
 		return resolved, nil
 	}
 	rendered := "undefined"
@@ -219,11 +221,13 @@ func resolveGoogleThinkingLevel(model *ai.Model, level ai.ThinkingLevel) (string
 		model.Provider, model.ID, level, rendered)
 }
 
-// googleBudget mirrors pi getGoogleBudget (google.ts:463-503). A nil return means
-// "no thinkingBudget" (pi's per-family tables have no xhigh key, so budgets[effort]
-// is undefined); the final default of -1 applies to unmatched model families for
-// ANY effort, xhigh included.
+// googleBudget is pi's getGoogleBudget (google-shared.ts): the custom budget,
+// then the model family's, else -1 (dynamic). Budgets stop at high, so xhigh
+// uses the high budget (upstream 001ffff32).
 func googleBudget(id, effort string, custom *ai.ThinkingBudgets) *int {
+	if effort == "xhigh" {
+		effort = "high"
+	}
 	if custom != nil {
 		if b := budgetForEffort(custom, effort); b != nil {
 			return b
@@ -272,17 +276,42 @@ func pick(effort string, minimal, low, medium, high int) *int {
 
 // requiresToolCallID reports whether a model reached via the Google APIs needs
 // explicit tool call IDs in its function calls/responses (pi google-shared).
-// Gemini 3 joined Claude and gpt-oss in cbaca6038.
-func requiresToolCallID(modelID string) bool {
-	if v, ok := getGeminiMajorVersion(modelID); ok && v >= 3 {
+// Gemini 3 joined Claude and gpt-oss in cbaca6038; compat.requiresToolCallId
+// overrides the id (ab4f5645a).
+func requiresToolCallID(model *ai.Model) bool {
+	if required := getGoogleCompat(model).RequiresToolCallID; required != nil {
+		return *required
+	}
+	if v, ok := getGeminiMajorVersion(model.ID); ok && v >= 3 {
 		return true
 	}
-	return strings.HasPrefix(modelID, "claude-") || strings.HasPrefix(modelID, "gpt-oss-")
+	return strings.HasPrefix(model.ID, "claude-") || strings.HasPrefix(model.ID, "gpt-oss-")
+}
+
+// googleCompat is a google model's compat overrides, each nil when the model
+// leaves the choice to its id (pi GoogleCompat, upstream ab4f5645a).
+type googleCompat struct {
+	// ThinkingConfig is "level" for thinkingLevel or "budget" for
+	// thinkingBudget.
+	ThinkingConfig     *string
+	RequiresToolCallID *bool
+	SupportsStrictMode *bool
+}
+
+func getGoogleCompat(model *ai.Model) googleCompat {
+	var c googleCompat
+	o := newCompatOverrides(model.Compat)
+	applyCompat(o, "thinkingConfig", &c.ThinkingConfig)
+	applyCompat(o, "requiresToolCallId", &c.RequiresToolCallID)
+	applyCompat(o, "supportsStrictMode", &c.SupportsStrictMode)
+	return c
 }
 
 // base64SignaturePattern matches the base64 alphabet pi requires for thought
-// signatures (TYPE_BYTES). Signatures must also be a multiple of 4 in length.
-var base64SignaturePattern = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+// signatures (TYPE_BYTES), standard or URL-safe: the proto3 JSON mapping takes
+// both, and some Gemini-compatible hosts return the latter (upstream
+// 5531da4d6). Signatures must also be a multiple of 4 in length.
+var base64SignaturePattern = regexp.MustCompile(`^[A-Za-z0-9+/_-]+={0,2}$`)
 
 func isValidThoughtSignature(sig string) bool {
 	if sig == "" {
@@ -303,7 +332,9 @@ func resolveThoughtSignature(isSameProviderAndModel bool, sig string) string {
 	return ""
 }
 
-// getGeminiMajorVersion extracts the leading Gemini major version (pi google-shared).
+// getGeminiMajorVersion extracts the Gemini major version, wherever in the id
+// the name stands: a proxy's "google/gemini-3-pro" counts (pi google-shared,
+// upstream fe8a6f5dc).
 func getGeminiMajorVersion(modelID string) (int, bool) {
 	m := geminiMajorRe.FindStringSubmatch(strings.ToLower(modelID))
 	if m == nil {
@@ -326,7 +357,7 @@ func supportsMultimodalFunctionResponse(modelID string) bool {
 	return true
 }
 
-var geminiMajorRe = regexp.MustCompile(`^gemini(?:-live)?-(\d+)`)
+var geminiMajorRe = regexp.MustCompile(`gemini(?:-live)?-(\d+)`)
 
 func modelSupportsImageInput(model *ai.Model) bool {
 	for _, in := range model.Input {
@@ -358,18 +389,9 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 			} else {
 				output.StopReason = ai.StopError
 			}
-			output.ErrorMessage = err.Error()
+			output.ErrorMessage = providerErrorText(err)
 			stream.Push(ai.AssistantMessageEvent{Type: ai.EventError, Reason: output.StopReason, Error: output})
 			stream.End()
-		}
-
-		// pi guards `options.fetch && options.fetch !== globalThis.fetch`: the
-		// @google/genai client cannot take a custom fetch, so only the default
-		// one is accepted. http.DefaultClient is the Go stand-in for that
-		// default. The check precedes the api-key check, as it does in pi.
-		if _, custom := customHTTPClient(opts.HTTPClient); custom {
-			fail(errors.New("Custom fetch is not supported by the Google Generative AI adapter"))
-			return
 		}
 
 		if opts.APIKey == "" {
@@ -400,6 +422,9 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 			}
 		}
 		payload, _ := json.Marshal(body)
+		// pi hands a custom fetch to @google/genai (httpOptions.fetch, upstream
+		// f72f799a); what it answers with is read as it is.
+		_, custom := customHTTPClient(opts.HTTPClient)
 
 		baseURL := model.BaseURL
 		if baseURL == "" {
@@ -435,7 +460,7 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 			// ({"User-Agent", "x-goog-api-client", "Content-Type"}) and builds
 			// the request with Headers.append, so a record entry spelled exactly
 			// like a default replaces it and one spelled differently arrives
-			// comma-joined with it. Measured against genai 2.21.0: record
+			// comma-joined with it. Measured against genai 3.6.1: record
 			// {"content-type": "text/plain"} sends `application/json, text/plain`,
 			// {"Content-Type": "text/plain"} sends `text/plain`. Content-Type is
 			// the one default this adapter sends, so it is the literal passed
@@ -474,8 +499,9 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 			// brotli or zstd decoder, so it never offers those — and naming
 			// the header also keeps net/http from undoing gzip behind the
 			// header record's back (it would drop Content-Encoding and
-			// Content-Length).
-			if _, named := r.Header["Accept-Encoding"]; !named {
+			// Content-Length). A custom client negotiates its own codings,
+			// as a custom fetch does.
+			if _, named := r.Header["Accept-Encoding"]; !named && !custom {
 				r.Header.Set("Accept-Encoding", "gzip, deflate")
 			}
 			return r, nil
@@ -491,31 +517,47 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 		cfg.onErrorResponse = errorResponseReporter(opts.StreamOptions, model, func(*http.Response) map[string]string { return map[string]string{} })
 		resp, err := sendWithRetry(ctx, build, cfg)
 		if err != nil {
-			// Neither @google/genai nor pi's catch adds to fetch's rejection.
-			fail(undiciFetchError(err))
+			// @google/genai passes fetch's rejection on, a custom fetch's own
+			// included; a custom client's context.Canceled stands for the
+			// AbortError a custom fetch rejects with.
+			switch {
+			case !custom:
+				err = undiciFetchError(err)
+			case errors.Is(err, context.Canceled):
+				err = errOperationAborted
+			}
+			fail(err)
 			return
 		}
-		defer resp.Body.Close()
 		// fetch hands a 204 or 205 response over with a null body, whatever
-		// the server sent (nullBodyStatus): undici neither reads nor decodes
-		// one (its codings limit included), and @google/genai's
-		// processStreamResponse throws "Response body is empty" on the first
-		// iteration, after pi has pushed start.
-		nullBody := nullBodyStatus(resp.StatusCode)
+		// the server sent, and a custom fetch can answer with one at any
+		// status (nullResponseBody): undici neither reads nor decodes one (its
+		// codings limit included), and @google/genai's processStreamResponse
+		// throws "Response body is empty" on the first iteration, after pi has
+		// pushed start.
+		nullBody := nullResponseBody(resp)
+		defer resp.Body.Close()
 		var respBody io.Reader
-		if !nullBody {
-			if respBody, err = googleResponseBody(resp); err != nil {
+		switch {
+		case custom:
+			respBody = customFetchBody{resp.Body}
+		case !nullBody:
+			decoded, err := googleResponseBody(resp)
+			if err != nil {
 				fail(err)
 				return
 			}
+			respBody = fetchBody{ctx, decoded}
+		default:
+			respBody = fetchBody{ctx, http.NoBody}
 		}
 		// No OnResponse for a successful response: pi hands the request to the
-		// @google/genai client, which owns the fetch; only a failed attempt is
+		// @google/genai client, which owns the response; only a failed attempt is
 		// reported, by retryGoogleRequest.
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			// Read through fetch, so a connection that drops mid-body fails
 			// the stream "terminated", as @google/genai's rejected read does.
-			data, err := readFetchErrorBody(ctx, fetchBody{ctx, respBody})
+			data, err := readFetchErrorBody(ctx, respBody)
 			if err != nil {
 				fail(err)
 				return
@@ -597,8 +639,19 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 		// testdata/google-stream-events tags those cases as divergences.
 		responseIDTruthy := false
 		toolCallIDs := map[int]any{} // builder index -> the id pi compares with ===
-		err = iterateGoogleSSE(fetchBody{ctx, respBody}, observe, func(payload any) error {
+		receivedChunks := 0
+		promptBlock := ""
+		err = iterateGoogleSSE(respBody, observe, func(payload any) error {
 			chunk := googleGenerateContentResponse(payload, nil)
+			receivedChunks++
+			// pi (upstream 117eac3a): a prompt blocked before any candidate
+			// names no finish reason, only its feedback; the first one counts.
+			if feedback := jsGet(chunk, "promptFeedback"); promptBlock == "" && jsTruthy(jsGet(feedback, "blockReason")) {
+				var err error
+				if promptBlock, err = formatGooglePromptBlockError("Google", feedback); err != nil {
+					return err
+				}
+			}
 			// output.responseId ||= chunk.responseId
 			if !responseIDTruthy {
 				id := jsGet(chunk, "responseId")
@@ -763,9 +816,18 @@ func StreamGoogle(ctx context.Context, model *ai.Model, req ai.TranscriptContext
 			return
 		}
 		// pi (upstream f9a49869): a stream that ended without resolving the
-		// pending stop reason fails with this exact message.
+		// pending stop reason fails, with the prompt's block reason when it was
+		// given one and otherwise with how many chunks came (117eac3a).
 		if output.StopReason == ai.StopPending {
-			fail(fmt.Errorf("Google stream ended without a finish reason"))
+			if promptBlock != "" {
+				fail(errors.New(promptBlock))
+				return
+			}
+			label := "chunks"
+			if receivedChunks == 1 {
+				label = "chunk"
+			}
+			fail(fmt.Errorf("Google stream ended without a finish reason after receiving %d %s", receivedChunks, label))
 			return
 		}
 		// pi: a terminal error/aborted stopReason surfaces as a thrown error. Since
@@ -828,7 +890,7 @@ func buildGoogleParams(model *ai.Model, req ai.TranscriptContext, opts *GoogleOp
 		}
 	}
 	if len(currentTools) > 0 {
-		supportsStrictMode := supportsGoogleStrictToolSampling(model.ID)
+		supportsStrictMode := supportsGoogleStrictToolSampling(model)
 		tools, err := googleTools(currentTools, useParameters(model.ID), supportsStrictMode)
 		if err != nil {
 			return nil, err
@@ -867,9 +929,13 @@ func buildGoogleParams(model *ai.Model, req ai.TranscriptContext, opts *GoogleOp
 }
 
 // supportsGoogleStrictToolSampling reports whether the model enforces required
-// function parameters in validated tool-calling modes — Gemini 3 and newer.
-func supportsGoogleStrictToolSampling(modelID string) bool {
-	major, ok := getGeminiMajorVersion(modelID)
+// function parameters in validated tool-calling modes: compat.supportsStrictMode
+// when the model sets it, else Gemini 3 and newer.
+func supportsGoogleStrictToolSampling(model *ai.Model) bool {
+	if supported := getGoogleCompat(model).SupportsStrictMode; supported != nil {
+		return *supported
+	}
+	major, ok := getGeminiMajorVersion(model.ID)
 	return ok && major >= 3
 }
 
@@ -934,7 +1000,7 @@ func googleContents(model *ai.Model, req ai.TranscriptContext) []any {
 	// as systemInstruction.
 	conversation := ai.WithoutInitialSystemMessage(ai.CollapseSystemMessages(req).Messages)
 	normalizeID := func(id string) string {
-		if !requiresToolCallID(model.ID) {
+		if !requiresToolCallID(model) {
 			return id
 		}
 		return normalizeToolCallID(id)
@@ -1007,7 +1073,7 @@ func googleContents(model *ai.Model, req ai.TranscriptContext) []any {
 					}
 				case ai.ToolCall:
 					fc := map[string]any{"name": v.Name, "args": orEmptyArguments(v)}
-					if requiresToolCallID(model.ID) {
+					if requiresToolCallID(model) {
 						fc["id"] = v.ID
 					}
 					part := map[string]any{"functionCall": fc}
@@ -1060,7 +1126,7 @@ func googleContents(model *ai.Model, req ai.TranscriptContext) []any {
 			if hasImages && nested {
 				fr["parts"] = imageParts
 			}
-			if requiresToolCallID(model.ID) {
+			if requiresToolCallID(model) {
 				fr["id"] = tr.ToolCallID
 			}
 			part := map[string]any{"functionResponse": fr}
@@ -1266,7 +1332,10 @@ func mapGoogleStopReason(reason string) (ai.StopReason, error) {
 	switch reason {
 	case "STOP":
 		return ai.StopStop, nil
-	case "MAX_TOKENS":
+	case "MAX_TOKENS",
+		// The request's token limit was reached before the reply was complete;
+		// pi does not resume with the continuation token (upstream f72f799a4).
+		"CONTINUATION":
 		return ai.StopLength, nil
 	case "BLOCKLIST",
 		"PROHIBITED_CONTENT",
@@ -1283,6 +1352,11 @@ func mapGoogleStopReason(reason string) (ai.StopReason, error) {
 		"MALFORMED_FUNCTION_CALL",
 		"UNEXPECTED_TOOL_CALL",
 		"TOO_MANY_TOOL_CALLS",
+		"MISSING_THOUGHT_SIGNATURE",
+		"MALFORMED_RESPONSE",
+		"ESCALATION",
+		"PUP_LIMITED_DISABLED",
+		"MODEL_ARMOR",
 		"NO_IMAGE":
 		return ai.StopError, nil
 	default:
@@ -1290,54 +1364,98 @@ func mapGoogleStopReason(reason string) (ai.StopReason, error) {
 	}
 }
 
-// googleBareJSONError is the check @google/genai 2.21.0 runs on every body
-// read before buffering it (processStreamResponse): when the whole read
-// parses as JSON holding an "error" key, it reads status and code from
-// JSON.parse(JSON.stringify(chunkJson.error)), computes
+// googleStreamErrorChunk is @google/genai 3.6.1's throwIfStreamErrorChunk,
+// which it runs on every body read before buffering it and on every data:
+// payload before yielding it: text that parses as JSON holding an "error"
+// object whose code is a number from 400 up to 600 fails the stream with an
+// ApiError,
 //
 //	`got status: ${status}. ${JSON.stringify(chunkJson)}`
 //
-// and throws that as an ApiError when code >= 400 && code < 600, with
-// JavaScript's coercions ("500" and [429] qualify; an absent status reads
-// "undefined"; a number past float64's range is null by then). Anything else
-// thrown inside the check — a property read on a primitive or null, a value
-// with no primitive form — is swallowed by the SDK's catch, which rethrows
-// only ApiErrors; so is a read that is not JSON.
-func googleBareJSONError(read string) error {
-	parsed, err := jstext.Parse([]byte(read))
+// (an absent status reads "undefined"). A code of any other type or range, an
+// error that is not an object, and text that is not JSON pass, as does
+// anything else the check throws on, such as a status with no primitive form.
+func googleStreamErrorChunk(text string) error {
+	if !strings.Contains(text, `"error"`) && !strings.Contains(text, `\u`) {
+		return nil // no "error" key, however spelled: not worth a parse
+	}
+	parsed, err := jstext.Parse([]byte(text))
 	if err != nil {
 		return nil
 	}
-	chunk, ok := parsed.(map[string]any)
-	if !ok {
-		return nil // `'error' in` a primitive throws; an array has no "error"
-	}
-	e, ok := chunk["error"]
-	if !ok {
+	chunk, _ := parsed.(map[string]any)
+	fields, _ := chunk["error"].(map[string]any)
+	code, isNumber := fields["code"].(json.Number)
+	if !isNumber {
 		return nil
 	}
-	fields, ok := jstext.Reparse(e).(map[string]any)
-	if !ok {
-		return nil // null throws reading .status; any other value reads undefined twice
+	if n := jstext.Number(code); !(n >= 400 && n < 600) {
+		return nil
 	}
 	status := "undefined"
 	if v, present := fields["status"]; present {
+		var ok bool
 		if status, ok = jstext.ToString(v); !ok {
 			return nil
 		}
 	}
-	code, present := fields["code"]
-	if !present {
-		return nil
-	}
-	if n, ok := jstext.ToNumber(code); !ok || !(n >= 400 && n < 600) {
-		return nil
-	}
 	// JSON.stringify(chunkJson): the parsed object's own-property order
 	// (array-index keys first), a repeated key once, JavaScript's number
 	// spelling and Infinity as null.
-	text, _ := jsStringify([]byte(read))
-	return fmt.Errorf("got status: %s. %s", status, text)
+	chunkJSON, _ := jsStringify([]byte(text))
+	return fmt.Errorf("got status: %s. %s", status, chunkJSON)
+}
+
+// formatGooglePromptBlockError is pi's formatGooglePromptBlockError (upstream
+// 117eac3a): the block reason, the provider's message, and the safety ratings
+// that name a category. feedback is the wire value, read as JavaScript reads
+// it; a null rating throws, as it does in pi.
+func formatGooglePromptBlockError(provider string, feedback any) (string, error) {
+	reason, err := jsToString(jsGet(feedback, "blockReason"))
+	if err != nil {
+		return "", err
+	}
+	details := []string{provider + " prompt blocked: " + reason}
+	if message := jsGet(feedback, "blockReasonMessage"); jsTruthy(message) {
+		details = append(details, googleStringValue(message))
+	}
+	list, _ := jsGet(feedback, "safetyRatings").([]any)
+	var ratings []string
+	for _, rating := range list {
+		if rating == nil {
+			return "", jsReadError(rating, "category")
+		}
+		category := jsGet(rating, "category")
+		if !jsTruthy(category) {
+			continue
+		}
+		text := googleStringValue(category)
+		if probability := jsGet(rating, "probability"); jsTruthy(probability) {
+			text += " (" + googleStringValue(probability) + ")"
+		}
+		ratings = append(ratings, text)
+	}
+	switch len(ratings) {
+	case 0:
+	case 1:
+		details = append(details, "Safety rating: "+ratings[0])
+	default:
+		details = append(details, "Safety ratings: "+strings.Join(ratings, ", "))
+	}
+	return strings.Join(details, ". "), nil
+}
+
+// customFetchBody is the body of a custom HTTPClient's response, read as it
+// is: context.Canceled stands for the AbortError a custom fetch's body throws,
+// whose message is undici's.
+type customFetchBody struct{ io.Reader }
+
+func (b customFetchBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if errors.Is(err, context.Canceled) {
+		err = errOperationAborted
+	}
+	return n, err
 }
 
 // iterateGoogleSSE consumes the alt=sse stream the way the @google/genai SDK
@@ -1345,8 +1463,9 @@ func googleBareJSONError(read string) error {
 // stream mode (jstext.TextDecoder: the stream's byte-order mark dropped,
 // invalid UTF-8 as U+FFFD per maximal subpart, a sequence the read leaves
 // incomplete held for the next), then checked whole for a bare JSON error
-// payload (googleBareJSONError), then buffered; events are split on \n\n,
-// \r\r, or \r\n\r\n; only "data:"-prefixed events are decoded; and a trailing
+// payload (googleStreamErrorChunk), then buffered; events are split on \n\n,
+// \r\r, or \r\n\r\n; only "data:"-prefixed events are decoded, each payload
+// checked for an error of its own first; and a trailing
 // unconsumed segment fails with the SDK's "Incomplete JSON segment at the
 // end". The SDK never flushes its decoder, so bytes it still holds when the
 // body ends are dropped.
@@ -1355,17 +1474,18 @@ func googleBareJSONError(read string) error {
 // chunk per read, however many arrive together; Go's chunked reader (and its
 // HTTP/2 body, with DATA frames) returns everything buffered in one Read. So
 // a bare JSON error chunk that shares a TCP segment with earlier events is
-// checked alone in pi, which throws ApiError, and together with them here,
+// checked alone in pi, which throws an ApiError, and together with them here,
 // where it is not JSON. net/http does not expose chunk boundaries; the
 // capture's "divergence: HTTP chunks that arrive in one read" measures it.
 //
 // The SDK's loop never checks the signal, and neither does this: an abort
-// reaches it through the body, which StreamGoogle reads through its own
-// client only (pi's adapter refuses a custom fetch) and so through fetchBody —
-// the read the abort cuts short, or the next one, rejects with undici's
+// reaches it through the body. The port's own client's is a fetchBody — the
+// read the abort cuts short, or the next one, rejects with undici's
 // AbortError, the end included; any other failed read is undici's
-// "terminated". (pi's own "Request was aborted" is thrown only once the
-// stream has run out, which StreamGoogle checks after the loop.)
+// "terminated" — and a custom client's is read as it is (customFetchBody),
+// so one that ignores the abort is read to its end. (pi's own "Request was
+// aborted" is thrown only once the stream has run out, which StreamGoogle
+// checks after the loop.)
 //
 // observe, when set, receives each data: payload's parsed value before handle
 // receives its own copy, and either one's error ends the stream. A body whose
@@ -1382,6 +1502,9 @@ func iterateGoogleSSE(body io.Reader, observe func(payload any) error, handle fu
 			return nil
 		}
 		data := jstext.Trim(strings.TrimPrefix(trimmed, "data:"))
+		if err := googleStreamErrorChunk(data); err != nil {
+			return err
+		}
 		// The SDK yields every data: payload, and pi's loop reads it with
 		// Response.json() — JSON.parse, whose SyntaxError fails the stream: an
 		// empty payload, one that is not JSON, one that JSON.parse would need
@@ -1415,9 +1538,6 @@ func iterateGoogleSSE(body io.Reader, observe func(payload any) error, handle fu
 		if err != nil {
 			return err
 		}
-		// No error check here: the SDK checks only whole reads that are bare
-		// JSON, and generateContentResponseFromMldev keeps no "error" field, so
-		// a data: event carrying one reaches pi as an empty chunk.
 		return handle(value)
 	}
 
@@ -1426,7 +1546,7 @@ func iterateGoogleSSE(body io.Reader, observe func(payload any) error, handle fu
 		n, readErr := body.Read(buf)
 		if n > 0 {
 			read := decoder.Decode(buf[:n])
-			if err := googleBareJSONError(read); err != nil {
+			if err := googleStreamErrorChunk(read); err != nil {
 				return err
 			}
 			pending += read
@@ -1462,11 +1582,10 @@ func iterateGoogleSSE(body io.Reader, observe func(payload any) error, handle fu
 	return nil
 }
 
-// googleGenerateContentResponse is the chunk @google/genai 2.21.0 yields for
+// googleGenerateContentResponse is the chunk @google/genai 3.6.1 yields for
 // one parsed data: payload, which pi hands to onProviderStreamEvent:
-// generateContentResponseFromMldev(payload) (index.cjs:10916) with
-// sdkHttpResponse = {headers} set on the result (generateContentStreamInternal,
-// ~15850). The converter copies only the fields it knows, in its own order,
+// generateContentResponseFromMldev(payload) with sdkHttpResponse = {headers}
+// set on the result (generateContentStreamInternal). The converter copies only the fields it knows, in its own order,
 // and only when they are not null or undefined (`!= null`); everything else
 // the payload carries — unknown fields, "error" — never reaches pi. A payload
 // that is not an object (null, a scalar, an array) yields no fields at all.
@@ -1502,8 +1621,8 @@ func googleGenerateContentResponse(payload any, headers ai.OrderedObject) ai.Ord
 	return out
 }
 
-// googleCandidateFromMldev is @google/genai's candidateFromMldev
-// (index.cjs:9635): the known candidate fields in its order, citationMetadata
+// googleCandidateFromMldev is @google/genai's candidateFromMldev:
+// the known candidate fields in its order, citationMetadata
 // through citationMetadataFromMldev. A candidate that is not an object
 // converts to {}.
 func googleCandidateFromMldev(candidate any) ai.OrderedObject {
@@ -1511,7 +1630,7 @@ func googleCandidateFromMldev(candidate any) ai.OrderedObject {
 	out := ai.OrderedObject{}
 	for _, key := range []string{
 		"content", "citationMetadata", "tokenCount", "finishReason", "groundingMetadata",
-		"avgLogprobs", "index", "logprobsResult", "safetyRatings", "urlContextMetadata",
+		"avgLogprobs", "index", "logprobsResult", "safetyRatings", "urlContextMetadata", "continuationToken",
 	} {
 		v := googleField(src, key)
 		if v == nil {
@@ -1636,7 +1755,7 @@ func googleTokenCount(v any) int {
 	return int(f)
 }
 
-// googleSDKResponseHeaders is the header record @google/genai 2.21.0 puts on
+// googleSDKResponseHeaders is the header record @google/genai 3.6.1 puts on
 // every chunk as sdkHttpResponse.headers. processStreamResponse wraps each
 // data: payload in `new Response(payload, {headers: response.headers})`, and
 // HttpResponse copies that Response's headers.entries() into a plain object:
@@ -1739,7 +1858,7 @@ func googleResponseBody(resp *http.Response) (io.Reader, error) {
 	}
 	codings := strings.Split(strings.ToLower(value), ",")
 	if len(codings) > 5 {
-		return nil, errors.New("fetch failed")
+		return nil, &undiciError{message: "fetch failed", cause: fmt.Errorf("too many content-encodings in response: %d, maximum allowed is 5", len(codings))}
 	}
 	var chain []string
 	for i := len(codings) - 1; i >= 0; i-- {

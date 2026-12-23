@@ -3,9 +3,11 @@ package providers
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
 // openai-completions `reasoning_details` — OpenRouter's structured reasoning
@@ -170,6 +172,64 @@ func isOpenAIReasoningDetailValue(detail any) bool {
 	return false
 }
 
+// parseOpenAIReasoningDetailValue validates a streamed reasoning_details delta,
+// giving a reasoning.text delta that carries only a signature the text "" (pi
+// parseOpenAIReasoningDetail, upstream a9ee7a358): OpenRouter sends Anthropic's
+// signature in a delta of its own, with a null text or none, and dropping it
+// loses the signature.
+func parseOpenAIReasoningDetailValue(detail any) (any, bool) {
+	if isOpenAIReasoningDetailValue(detail) {
+		return detail, true
+	}
+	object, _ := detail.(ai.OrderedObject)
+	signature, _ := jsGet(detail, "signature").(string)
+	text := jsGet(detail, "text")
+	if jsGet(detail, "type") != "reasoning.text" || (text != nil && text != jsUndefined) || signature == "" {
+		return nil, false
+	}
+	// { ...detail, text: "" }: an existing text keeps its place.
+	object = slices.Clone(object)
+	if at := slices.IndexFunc(object, func(f ai.OrderedField) bool { return f.Key == "text" }); at >= 0 {
+		object[at].Value = ""
+	} else {
+		object = append(object, ai.OrderedField{Key: "text", Value: ""})
+	}
+	return object, isOpenAIReasoningDetailValue(object)
+}
+
+// encodeOpaqueSignature is the thinking signature that stores GitHub Copilot's
+// opaque reasoning state: {field?, reasoning_opaque}, the field left out when
+// the value came without text (pi encodeThinkingSignature, upstream ede8bdca0).
+func encodeOpaqueSignature(field, opaque string) string {
+	o := ai.OrderedObject{}
+	if field != "" {
+		o = append(o, ai.OrderedField{Key: "field", Value: field})
+	}
+	text, _ := jstext.Stringify(append(o, ai.OrderedField{Key: "reasoning_opaque", Value: opaque}))
+	return text
+}
+
+// decodeOpaqueSignature reads what encodeOpaqueSignature wrote; ok is false for
+// any other signature.
+func decodeOpaqueSignature(signature string) (field, opaque string, ok bool) {
+	if !strings.HasPrefix(signature, "{") {
+		return "", "", false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(signature), &fields) != nil {
+		return "", "", false
+	}
+	if opaque, _ = jsonStringValue(fields["reasoning_opaque"]); opaque == "" {
+		return "", "", false
+	}
+	if raw, present := fields["field"]; present {
+		if field, ok = jsonStringValue(raw); !ok || !isOpenAICompletionsReasoningField(field) {
+			return "", "", false
+		}
+	}
+	return field, opaque, true
+}
+
 // parseOpenAIReasoningDetails reads the reasoning-detail sequence serialized in
 // a thinking block's signature (pi parseOpenAIReasoningDetails). It returns nil
 // unless the signature is a JSON array that is non-empty and whose every entry
@@ -256,7 +316,8 @@ func stringifyReasoningDetail(raw json.RawMessage) json.RawMessage {
 
 // appendOpenAIReasoningDetail appends detail to a sequence, merging it into the
 // previous entry when both are text or both are summary (pi
-// appendOpenAIReasoningDetail, upstream c5ad7c1b0). OpenRouter streams
+// appendOpenAIReasoningDetail, upstream c5ad7c1b0) and their indexes do not
+// differ. OpenRouter streams
 // reasoning_details as DELTAS: consecutive text/summary deltas are one logical
 // entry, while encrypted entries stay opaque and discrete. Only ADJACENT
 // entries merge, so an encrypted entry between two text deltas breaks the run
@@ -305,12 +366,20 @@ func mergeOpenAIReasoningDetail(last, detail json.RawMessage) (json.RawMessage, 
 	if target.stringMember("type") != detailType {
 		return nil, false
 	}
+	// Entries with different indexes are different blocks, each with its own
+	// signature (upstream 7bfc17716).
+	if a, present := target.get("index"); present {
+		if b, present := source.get("index"); present && a != b {
+			return nil, false
+		}
+	}
 	switch detailType {
 	case "reasoning.text":
 		target.concat("text", source)
-		// `signature ||= detail.signature` is a FALSY fill, unlike the nullish
-		// fills below: an empty signature is overwritten, a null one too.
-		if isFalsyJSMember(target.get("signature")) {
+		// `if (detail.signature) signature ||= detail.signature` is a FALSY fill,
+		// unlike the nullish fills below: an empty signature is overwritten, a
+		// null one too, but only by a non-empty one.
+		if isFalsyJSMember(target.get("signature")) && !isFalsyJSMember(source.get("signature")) {
 			target.assign("signature", source)
 		}
 	case "reasoning.summary":

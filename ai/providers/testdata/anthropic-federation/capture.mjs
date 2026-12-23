@@ -3,10 +3,9 @@
 // oracle behind TestAnthropicFederationMatchesPi.
 //
 //   node capture.mjs <pi npm dir> <out.json>
-//   e.g. node capture.mjs ~/.cache/pi-npm/0.99.2 anthropic-federation-0.99.2.json
+//   e.g. node capture.mjs ~/.cache/pi-npm/1.10.0 anthropic-federation-1.10.0.json
 //
-// pi hands the federation config to @anthropic-ai/sdk (0.124.0, what upstream's
-// package-lock.json locks at a9424cd43 and what the 0.99.2 build ships), and it
+// pi hands the federation config to @anthropic-ai/sdk (0.129.0, what the 1.10.0 build ships), and it
 // is the SDK that exchanges the identity token, caches the access token and
 // sends it. So no fake client here: each row streams the published build's
 // anthropic-messages adapter, with its real SDK client, against a loopback

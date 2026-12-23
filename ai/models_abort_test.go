@@ -171,3 +171,72 @@ func TestGetAvailableChecksEveryProvider(t *testing.T) {
 		t.Fatal("provider after the failing one was never checked; pi's Promise.all invokes all")
 	}
 }
+
+// A request that fails before it reaches its provider is aborted, not failed,
+// when its context is already cancelled (pi f3a64af07).
+func TestSetupFailureOfACancelledRequestIsAborted(t *testing.T) {
+	m := CreateModels(nil)
+	m.SetProvider(CreateProvider(CreateProviderOptions{
+		ID: "p",
+		Auth: ProviderAuth{APIKey: &ApiKeyAuth{Name: "p", Resolve: func(ctx context.Context, _ AuthContext, _ *Credential) (*AuthResult, error) {
+			return nil, errors.New("no key")
+		}}},
+		Models: []*Model{{Provider: "p", ID: "m"}},
+		API:    stubAPI(),
+	}))
+	model := m.GetModel("p", "m")
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		ctx  context.Context
+		want StopReason
+	}{{context.Background(), StopError}, {cancelled, StopAborted}} {
+		for name, reply := range map[string]*AssistantMessage{
+			"Stream":       m.Complete(tc.ctx, model, Context{}, nil),
+			"StreamSimple": m.CompleteSimple(tc.ctx, model, Context{}, nil),
+		} {
+			if reply.StopReason != tc.want || reply.ErrorMessage == "" {
+				t.Errorf("%s: %s %q, want %s", name, reply.StopReason, reply.ErrorMessage, tc.want)
+			}
+		}
+	}
+}
+
+// switchingStore holds no credential at the first read and an expired OAuth one
+// afterwards, as when a login writes it meanwhile.
+type switchingStore struct {
+	CredentialStore
+	reads int
+}
+
+func (s *switchingStore) Read(context.Context, string) (*Credential, error) {
+	s.reads++
+	if s.reads == 1 {
+		return nil, nil
+	}
+	return &Credential{Type: CredentialOAuth, Refresh: "r", Access: "a", Expires: 1}, nil
+}
+
+// Checking auth resolves with the credential it read, and so never refreshes an
+// OAuth token written meanwhile (pi 7df308e0b).
+func TestCheckAuthReadsTheCredentialOnce(t *testing.T) {
+	store := &switchingStore{CredentialStore: NewInMemoryCredentialStore()}
+	m := CreateModels(&CreateModelsOptions{Credentials: store})
+	m.SetProvider(CreateProvider(CreateProviderOptions{
+		ID: "p",
+		Auth: ProviderAuth{
+			APIKey: &ApiKeyAuth{Name: "p", Resolve: func(_ context.Context, _ AuthContext, c *Credential) (*AuthResult, error) {
+				return &AuthResult{Auth: ModelAuth{APIKey: "k"}, Source: "env"}, nil
+			}},
+			OAuth: &OAuthAuth{Name: "p", Refresh: func(_ context.Context, c OAuthCredentials) (OAuthCredentials, error) {
+				t.Error("the check refreshed an OAuth token")
+				return c, nil
+			}, ToAuth: func(c OAuthCredentials) (ModelAuth, error) { return ModelAuth{APIKey: c.Access}, nil }},
+		},
+		API: stubAPI(),
+	}))
+	check, err := m.CheckAuth(context.Background(), "p")
+	if err != nil || check == nil || check.Source != "env" || store.reads != 1 {
+		t.Fatalf("check = %+v, %v after %d reads", check, err, store.reads)
+	}
+}

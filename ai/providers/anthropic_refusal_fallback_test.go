@@ -488,16 +488,18 @@ func TestAnthropicUsageModelLeavesCatalogModelAlone(t *testing.T) {
 // file passes.
 //
 // The 0.85.1 regen dropped claude-opus-5's chain (it was the sole fallback to
-// claude-opus-4-8); claude-fable-5 keeps both of its entries. The exact set is
+// claude-opus-4-8); claude-fable-5 keeps both of its entries, and the 1.10.0
+// regen gave claude-fable-5-2 one. The exact set is
 // deliberately hard-coded: the point is to notice when a regen changes it.
 func TestAnthropicCatalogFallbacksAreLive(t *testing.T) {
 	ai.LoadBuiltinModels()
 	models := ai.BuiltinModels().GetModels("anthropic")
 
-	// Exactly the models the 0.85.1 catalog gives fallbacks to, and the order of
+	// Exactly the models the 1.10.0 catalog gives fallbacks to, and the order of
 	// each one's list, which is the order Anthropic receives.
 	want := map[string][]string{
-		"claude-fable-5": {"claude-opus-4-8", "claude-opus-5"},
+		"claude-fable-5":   {"claude-opus-4-8", "claude-opus-5"},
+		"claude-fable-5-2": {"claude-opus-5"},
 	}
 
 	got := map[string]*ai.Model{}

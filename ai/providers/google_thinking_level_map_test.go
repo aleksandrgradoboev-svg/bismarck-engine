@@ -285,11 +285,10 @@ func TestGoogleSimpleUnresolvableLevelFailsStream(t *testing.T) {
 }
 
 // googleThinkingCaptureFile holds pi's thinkingConfig for a table of models and
-// reasoning levels, captured under node at upstream e3bc05e8 (Gemini 4 and
-// later use levels since 1692bba6; the rest as at 16235fd93) by
+// reasoning levels, captured under node at upstream bd6ea5c9 by
 // testdata/google-thinking/capture-thinking-config.mts. Each case carries its
 // own fixture, so both sides build the same model.
-const googleThinkingCaptureFile = "testdata/google-thinking/thinking-config-e3bc05e8.json"
+const googleThinkingCaptureFile = "testdata/google-thinking/thinking-config-bd6ea5c9.json"
 
 type googleThinkingCase struct {
 	Name               string              `json:"name"`
@@ -299,6 +298,7 @@ type googleThinkingCase struct {
 	ThinkingBudgets    *ai.ThinkingBudgets `json:"thinkingBudgets"`
 	ModelReasoning     *bool               `json:"modelReasoning"`
 	StrictRequiredTool bool                `json:"strictRequiredTool"`
+	Compat             json.RawMessage     `json:"compat"`
 
 	// Exactly one outcome: the body's thinkingConfig (JSON null when it has
 	// none), a throw out of streamSimple, or a stream error before any request.
@@ -324,6 +324,7 @@ func TestGoogleThinkingConfigMatchesPi(t *testing.T) {
 	for _, tc := range capture.Cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			model := googleLevelMapModel(tc.ID, tc.ThinkingLevelMap)
+			model.Compat = tc.Compat
 			if tc.ModelReasoning != nil {
 				model.Reasoning = *tc.ModelReasoning
 			}

@@ -1,5 +1,5 @@
 {
-	"sha": "e3bc05e8",
+	"sha": "bd6ea5c9",
 	"cases": [
 		{
 			"name": "upstream/omitted uses the lowest supported level",
@@ -417,7 +417,10 @@
 				"high": "XHIGH"
 			},
 			"reasoning": "high",
-			"thrown": "Unsupported Google thinking level mapping for test-google/gemini-3.7-flash: high -> XHIGH"
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingLevel": "XHIGH"
+			}
 		},
 		{
 			"name": "id/flash-latest with a suffix uses budgets",
@@ -528,6 +531,150 @@
 				"includeThoughts": true,
 				"thinkingLevel": "LOW"
 			}
+		},
+		{
+			"name": "xhigh/level model",
+			"id": "gemini-3.8-flash",
+			"thinkingLevelMap": {
+				"xhigh": "xhigh"
+			},
+			"reasoning": "xhigh",
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingLevel": "XHIGH"
+			}
+		},
+		{
+			"name": "xhigh/max maps to xhigh",
+			"id": "gemini-3.8-flash",
+			"thinkingLevelMap": {
+				"max": "XHigh"
+			},
+			"reasoning": "max",
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingLevel": "XHIGH"
+			}
+		},
+		{
+			"name": "xhigh/2.5 pro budget",
+			"id": "gemini-2.5-pro",
+			"thinkingLevelMap": {
+				"xhigh": "xhigh"
+			},
+			"reasoning": "xhigh",
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingBudget": 32768
+			}
+		},
+		{
+			"name": "xhigh/2.5 flash lite budget",
+			"id": "gemini-2.5-flash-lite",
+			"thinkingLevelMap": {
+				"xhigh": "xhigh"
+			},
+			"reasoning": "xhigh",
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingBudget": 24576
+			}
+		},
+		{
+			"name": "xhigh/2.5 flash budget",
+			"id": "gemini-2.5-flash",
+			"thinkingLevelMap": {
+				"xhigh": "xhigh"
+			},
+			"reasoning": "xhigh",
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingBudget": 24576
+			}
+		},
+		{
+			"name": "xhigh/unknown family budget",
+			"id": "gemini-2.0-flash",
+			"thinkingLevelMap": {
+				"xhigh": "xhigh"
+			},
+			"reasoning": "xhigh",
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingBudget": -1
+			}
+		},
+		{
+			"name": "xhigh/custom high budget",
+			"id": "gemini-2.5-pro",
+			"thinkingLevelMap": {
+				"xhigh": "xhigh"
+			},
+			"reasoning": "xhigh",
+			"thinkingBudgets": {
+				"high": 777
+			},
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingBudget": 777
+			}
+		},
+		{
+			"name": "compat/level on an unknown id",
+			"id": "my-model",
+			"compat": {
+				"thinkingConfig": "level"
+			},
+			"reasoning": "medium",
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingLevel": "MEDIUM"
+			}
+		},
+		{
+			"name": "compat/budget on a level id",
+			"id": "gemini-3.8-flash",
+			"compat": {
+				"thinkingConfig": "budget"
+			},
+			"reasoning": "medium",
+			"thinkingConfig": {
+				"includeThoughts": true,
+				"thinkingBudget": -1
+			}
+		},
+		{
+			"name": "compat/disabled level model with off unsupported",
+			"id": "my-model",
+			"compat": {
+				"thinkingConfig": "level"
+			},
+			"thinkingLevelMap": {
+				"off": null
+			},
+			"thinkingConfig": {
+				"thinkingLevel": "MINIMAL"
+			}
+		},
+		{
+			"name": "compat/strict tools on an unknown id",
+			"id": "my-model",
+			"compat": {
+				"supportsStrictMode": true
+			},
+			"strictRequiredTool": true,
+			"thinkingConfig": {
+				"thinkingBudget": 0
+			}
+		},
+		{
+			"name": "compat/no strict tools on a gemini 3 id",
+			"id": "gemini-3.8-flash",
+			"compat": {
+				"supportsStrictMode": false
+			},
+			"strictRequiredTool": true,
+			"error": "Tool \"strict_tool\" requires JSON-schema constrained sampling, but strict tools are unsupported."
 		}
 	]
 }

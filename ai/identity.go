@@ -22,8 +22,9 @@ import (
 // harness.DefaultHarnessIdentity, coding's ClientIdentity).
 
 // UserAgentMode chooses the User-Agent sent to providers (pi UserAgentMode):
-// UserAgentDetailed is `pi/<version> (<platform>; go/<go version>; <arch>)`,
-// UserAgentShort is `pi`, and CustomUserAgent sends the value given. The zero
+// UserAgentDetailed is
+// `pi/<version> (<platform>; go/<go version>; <arch>) <client>`,
+// UserAgentShort is `pi <client>`, and CustomUserAgent sends the value given. The zero
 // value is UserAgentDetailed.
 type UserAgentMode struct {
 	short  bool
@@ -112,6 +113,10 @@ type ClientIdentity struct {
 	// Version is the version in the detailed User-Agent; empty is the
 	// engine's.
 	Version string
+	// Client is the product token that ends a detailed or short User-Agent: one
+	// token without spaces, optionally with a version ("my-app", "my-app/1.2").
+	// Nil is "pi-ai"; an empty string appends none (pi ad224e730).
+	Client *string
 }
 
 // MarshalJSON writes pi's plain JSON form, so an identity can be persisted:
@@ -151,6 +156,11 @@ func (c ClientIdentity) MarshalJSON() ([]byte, error) {
 			return nil, err
 		}
 	}
+	if c.Client != nil {
+		if err := field("client", *c.Client); err != nil {
+			return nil, err
+		}
+	}
 	b.WriteByte('}')
 	return b.Bytes(), nil
 }
@@ -161,11 +171,12 @@ func (c *ClientIdentity) UnmarshalJSON(data []byte) error {
 		UserAgent   *UserAgentMode  `json:"userAgent"`
 		Attribution json.RawMessage `json:"attribution"`
 		Version     string          `json:"version"`
+		Client      *string         `json:"client"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	*c = ClientIdentity{UserAgent: raw.UserAgent, Version: raw.Version}
+	*c = ClientIdentity{UserAgent: raw.UserAgent, Version: raw.Version, Client: raw.Client}
 	switch trimmed := bytes.TrimSpace(raw.Attribution); {
 	case len(trimmed) == 0:
 	case bytes.Equal(trimmed, []byte("null")):
@@ -207,6 +218,10 @@ func MergeClientIdentity(sources ...*ClientIdentity) *ClientIdentity {
 		if source.Version != "" {
 			merged.Version = source.Version
 		}
+		if source.Client != nil {
+			client := *source.Client
+			merged.Client = &client
+		}
 	}
 	return merged
 }
@@ -220,22 +235,35 @@ func ClientVersion(identity *ClientIdentity) string {
 	return engine.Version()
 }
 
+// ClientName is the product token that ends the User-Agent (pi getClientName):
+// the identity's, or "pi-ai".
+func ClientName(identity *ClientIdentity) string {
+	if identity != nil && identity.Client != nil {
+		return *identity.Client
+	}
+	return "pi-ai"
+}
+
 // FormatUserAgent is the User-Agent value of an identity (pi
 // formatUserAgent). The detailed form names the Go runtime where pi names
-// node or bun: `pi/<version> (<platform>; go/<go version>; <arch>)`, with
+// node or bun: `pi/<version> (<platform>; go/<go version>; <arch>) <client>`, with
 // Node's platform and arch names.
 func FormatUserAgent(identity *ClientIdentity) string {
 	mode := UserAgentDetailed
 	if identity != nil && identity.UserAgent != nil {
 		mode = *identity.UserAgent
 	}
-	switch {
-	case mode.custom != nil:
+	if mode.custom != nil {
 		return *mode.custom
-	case mode.short:
-		return "pi"
 	}
-	return "pi/" + ClientVersion(identity) + " (" + nodePlatform() + "; go/" + goVersion() + "; " + nodeArch() + ")"
+	value := "pi"
+	if !mode.short {
+		value = "pi/" + ClientVersion(identity) + " (" + nodePlatform() + "; go/" + goVersion() + "; " + nodeArch() + ")"
+	}
+	if client := ClientName(identity); client != "" {
+		value += " " + client
+	}
+	return value
 }
 
 // goVersion is the Go release without its "go" prefix, "1.26.7". A

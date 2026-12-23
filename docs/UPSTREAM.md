@@ -18,7 +18,7 @@ commit-by-commit sync pipeline that keeps it current.
 | What | Value |
 |---|---|
 | TS source fully reviewed/ported | **`5806068c2`** — "fix(coding-agent): store MCP OAuth credentials per server name and URL" (advanced 2026-10-01). **50 changes in `3dd803d7e..5806068c2` on the union range, 45 first-parent**: merge `8f89293a2` carries the five async-SQLite commits of PR #10232 and `d4d74eb19` is empty. **One release crossed:** v0.99.2 (`005af57d8`), confirmed by an explicit tag fetch and `packages/ai/package.json` (0.99.2). Upstream `ci.yml` is green on HEAD and on every ported sha; the release commit has no run of its own. **Verdicts: 30 port / 20 n/a / 0 decide.** **Shipped:** the 0.99.2 regen → `54e4e1b`; `2bbfcca43` → `facf542`; `295cc72b0` → `df6cf46`; `a9424cd43` → `74ff0ec`. Review fixes: `637eee4`, `954a549` (ai.Schema keeps pi's keyword order and off-type values), `dd52be4` (federation: no panic on an uncomparable client, credential URLs refused). Boy scout: `97537b1` (the built-in tools' numeric parameters were `integer` since the initial commit; pi's are `number`), `ad7f0c6` (the CLI gates on the provider's auth check, so ANTHROPIC_AUTH_TOKEN-only and federated setups start). **Queued (26):** row 1 +1 (`7a11fe1c7`), row 8 +11 (the async-SQLite PR with its merge, Packages 19–23), row 19 +1 (`c34f2d6ad`), row 20 +1 (`028c0ec56`), row 21 +10, row 22 +2 (`d2931ad3d`, plus the codemode halves of `1c7e7df76`/`e029c3ed0`, counted under row 21), row 24 +1 (`a0660b174`). The release commit counts as port for the regen. **n/a (20):** `4a42f8faf` (Bun binary packaging — E1; `workerUrl: string \| URL` has no meaning under wazero), `dc83372f8` (`core/extensions/loader.ts` — E1), `0582d9c11` (renderers and previews — E1), `db6cc71dc` (`defaultTools` on `/reload`: settings and the reload lifecycle — E1; its `sdk.ts` flag feeds only that path), `b35af04f4` and `41169ba2a` (TUI — E1), `0c453048b` (`cli/args`, `main.ts` — E1), `5609b0d6c` and `70c036211` (the experimental TUI agent on pi-durable — E1, not exported, `dist/experimental` unpublished), `65117e31f` and `17f3dccbe` (`packages/tui`), `a4715ec9b` (CI), `d4d74eb19` (empty merge), and seven docs or changelog commits (`96377f5c2`, `b72cf98ec`, `4bae86775`, `5b5ccddfa`, `37c9d0d20`, `002c183e1`, `955cc6665`). |
-| npm build the byte-goldens were captured from | **Catalog since 2026-10-29:** `ai/models_catalog.json` is `JSON.stringify(MODELS)` of the `@earendil-works/pi-ai` **1.4.0** build (`sha512-hQM/C4+1w8rHYACzDDf+0vQMnEnpzIop1tptIERVgR3ZeT/hHSzBNG8PaWPgxWQjqSeKCyBZSyp8uTT6eKK1pQ==`, checked against the registry); the same dump of 0.99.2 reproduced the file it replaced byte for byte (`docs/sync-v1.4.0.md` §4). Since pi `2e0f175b` (and before it, `providers/data/` is gitignored) the catalog's data is not in pi's git at all: a published build is the only pinned source. **Before that:** `@earendil-works/pi-ai` **0.99.2** (and `pi-coding-agent` 0.99.2), integrity checked against the registry; `ai/models_catalog.json` is regenerated from it (`54e4e1b`: +6 models, −0, no `thinkingLevelMap`/compat/api/fallback change). The lockfile moves no SDK in range (`@anthropic-ai/sdk` stays 0.124.0, which federation's oracle runs). **New captures, all from 0.99.2:** `ai/providers/testdata/retry-delay/retry-delay-0.99.2.json`, `ai/providers/testdata/anthropic-strict-keywords/strict-keywords-0.99.2.json`, `ai/providers/testdata/anthropic-federation/anthropic-federation-0.99.2.json`, `coding/testdata/toolschemas/toolschemas-0.99.2.json`. **Re-captured:** `coding/testdata/defaultmodels/default-models-5806068c2.json` (src at the pin; identical to the 0.99.2 dist's table and to the previous capture). |
+| npm build the byte-goldens were captured from | **Catalog since 2026-12-23:** the `@earendil-works/pi-ai` **1.10.0** build (`sha512-hLqgzg3X5kNHgNAHo38LX/er0U3nDpsoO/bWRpGu79LcHzXv95oN1kuGx3xJBBIOu4TdEWhbZ0os2Bz7DEon8g==`, checked against the registry), dumped the same way; the 1.4.0 dump reproduced the file it replaced byte for byte (`docs/sync-v1.10.0.md` §13). **From 2026-10-29:** `ai/models_catalog.json` is `JSON.stringify(MODELS)` of the `@earendil-works/pi-ai` **1.4.0** build (`sha512-hQM/C4+1w8rHYACzDDf+0vQMnEnpzIop1tptIERVgR3ZeT/hHSzBNG8PaWPgxWQjqSeKCyBZSyp8uTT6eKK1pQ==`, checked against the registry); the same dump of 0.99.2 reproduced the file it replaced byte for byte (`docs/sync-v1.4.0.md` §4). Since pi `2e0f175b` (and before it, `providers/data/` is gitignored) the catalog's data is not in pi's git at all: a published build is the only pinned source. **Before that:** `@earendil-works/pi-ai` **0.99.2** (and `pi-coding-agent` 0.99.2), integrity checked against the registry; `ai/models_catalog.json` is regenerated from it (`54e4e1b`: +6 models, −0, no `thinkingLevelMap`/compat/api/fallback change). The lockfile moves no SDK in range (`@anthropic-ai/sdk` stays 0.124.0, which federation's oracle runs). **New captures, all from 0.99.2:** `ai/providers/testdata/retry-delay/retry-delay-0.99.2.json`, `ai/providers/testdata/anthropic-strict-keywords/strict-keywords-0.99.2.json`, `ai/providers/testdata/anthropic-federation/anthropic-federation-0.99.2.json`, `coding/testdata/toolschemas/toolschemas-0.99.2.json`. **Re-captured:** `coding/testdata/defaultmodels/default-models-5806068c2.json` (src at the pin; identical to the 0.99.2 dist's table and to the previous capture). |
 | Parity proofs at the pin | **2026-10-01.** Every behaviour change was observed RED for a behavioural reason before it shipped, and each commit carries its red; each new capture discriminates against 0.99.1 (retry 8/12 rows, strict keywords 22/28) or against the pre-fix tree. Catalog: endpoint-pinned — the outgoing file reproduced from 0.99.1 byte for byte, the new one derived twice from 0.99.2 (`MODELS`, and compat's `getProviders`/`getModels`). **difftest re-pinned** (`31eefbc`: `PI_UPSTREAM_SHA` 5806068c2, `PI_NPM_VERSION` 0.99.2) at **66 PASS / 0 KNOWN / 0 FAIL, all against the published build**; the new `strict-tools-anthropic-rejected-keywords` scenario fails against the tree before `df6cf46`. Full gate on the integrated tree: `gofmt -l` clean, `go build`/`go vet`, `go test -race ./... -count=1` green, `GOOS=windows` build + vet, `GOOS=linux GOARCH=386` build. |
 | Reviewed via | 2026-10-01 — triage of all 50 changes from the real diffs (hunks read for every ai, agent and coding-agent core change; merges diffed against each parent). **One round:** pi-go-review and pi-parity-review over `826398c..5013717` (regen, retry, strict keywords): all faithful on the measured paths (41 retry header cases, 46 strict schemas x2 against the 0.99.2 dist). Fixed: the strict check's keyword order and decode lossiness (`954a549`), dead code and stale comments plus `1e+21` rendering (`637eee4`), an over-claiming test, and the boy-scout tool-schema types (`97537b1`). A judgement review of `74ff0ec` (both lenses) against the SDK 0.124.0 it mirrors: faithful on the porter's 29 oracle rows and 46 more of the reviewer's; **three MEDs, all fixed** — a panic comparing an uncomparable HTTP client, the exchange skipping the credential-URL refusal, the CLI gate — plus the abort race, the double clock read, sleep-synchronized tests and a Models test that could not see the env hand-off (`dd52be4`, `ad7f0c6`; each red observed, five mutations killed). Left as is: `http://127.1` stays refused (pi canonicalizes it to loopback; Go is stricter). D61 extended: federation follows the auth-token arm. New debt: **K30** (V8's fallback `Date.parse` for a Retry-After). |
 
@@ -1891,7 +1891,7 @@ left is `@google/genai` 2.21.0 (the lockfile version at `a328aa89a`): it seeds
 <same>, "Content-Type": "application/json"}`, spreads the record over them by
 exact key, and fills the request with `Headers.append`, which comma-joins case
 variants. Measured: record `{user-agent: X}` → `google-genai-sdk/2.21.0
-gl-node/v26.4.0, X` (port: `X`); `{X-Goog-Api-Client: m}` → the genai value
+gl-node/v26.4.0, X` (port: `X`; 3.6.1 joins the same way); `{X-Goog-Api-Client: m}` → the genai value
 `, m`. `{content-type: text/plain}` → `application/json, text/plain`, which the
 port DOES reproduce: Content-Type is passed to `applyAsRecord` as an adapter
 literal (`f9c0b54`); `x-goog-api-key` in any spelling is replaced by the record
@@ -1930,12 +1930,13 @@ the port's own client the three providers that honour `TimeoutMs` through
 `sendWithRetry` (anthropic, openai-completions, openai-responses) wait for
 headers until the first of `TimeoutMs` and undici's headersTimeout
 (`undiciHeadersTimeoutMs`, 300s), as pi's fetch does (`49bf984`, measured at
-`2b0a123de`). When undici's fires first, both openai loops fail with openai
-7.19.0's `Request timed out. Node.js fetch timed out waiting for response
+`2b0a123de`). When undici's fires first, both openai loops fail with the openai
+SDK's `Request timed out. Node.js fetch timed out waiting for response
 headers; configure a matching undici fetch and fetchOptions.dispatcher with an
 Agent whose headersTimeout is at least the SDK timeout.` and anthropic with
-`Request timed out.`. A tie is the SDK's own timer, which starts first
-(`Request timed out.`); undici's timers are coarse (about 500ms), so in pi a
+`Request timed out.`. Since openai 7.59.0 its timeout errors have a cause, so
+both openai loops append the reason to either text, as pi does. A tie is the
+SDK's own timer, which starts first (`Request timed out.`); undici's timers are coarse (about 500ms), so in pi a
 `timeoutMs` within that of 300s can go either way. A dial or TLS handshake that
 times out is undici's connect timeout, not its headers one. google also routes
 through `sendWithRetry` but, like pi's, ignores `TimeoutMs` and waits on
@@ -2335,10 +2336,12 @@ failure anywhere in it; Go's decoders hand output over as they go, so a complete
 member's events reach the callback before a corrupt next member in the same
 chunk fails the read. Both end `terminated`. Tagged in the google capture.
 
-**D86 — undici reads one HTTP chunk at a time; Go reads everything buffered.**
-A bare-JSON google error sent in the same TCP segment as an event makes pi throw
-the SDK's ApiError and the port fail `Incomplete JSON segment at the end`.
-Tagged in the google capture.
+**D86 — fetch under node 26 reads one HTTP chunk at a time; Go reads everything
+buffered.** A bare-JSON google error sent in the same TCP segment as an event
+makes pi throw the SDK's ApiError there and the port fail `Incomplete JSON
+segment at the end`. Under node 24 fetch joins the chunks too, whichever undici
+it runs (7.28, 8.5 and 8.12 measured), and pi ends as the port does. The capture
+scripts probe which one they run on (`readsJoined`).
 
 **D87 — node v26's streaming TextDecoder can drop a U+FEFF after a character
 held across reads at a stream's start; the port decodes as the Encoding
@@ -2653,10 +2656,11 @@ with no host, or a port past 65535. A URL with credentials is refused at the
 send, as undici's fetch refuses it, for the port's own client only: google and
 pi-messages fail with `Request cannot be constructed from a URL that includes
 credentials: <href>`, anthropic and both openai loops with their SDKs'
-`Connection error.`, or `Request timed out.` when the URL passes the SDKs'
+`Connection error.`, or `Request timed out.` (openai's with the refusal's text
+appended to either, anthropic's to the first) when the URL passes the SDKs'
 `/timed? ?out/i` test of the refusal's text (`sdkFetchError`); a custom client
 is handed the URL. Measured in `ai/providers/testdata/base-url` (65 rows, 39
-hrefs, 4 custom-fetch rows, 230 requests). Where the parsers still differ, rows
+hrefs, 5 custom-fetch rows, 248 requests). Where the parsers still differ, rows
 are tagged and guarded by `TestInvalidBaseURLDivergencesStillDiffer`,
 `TestRequestURLDivergencesStillDiffer` and
 `TestBaseURLRequestDivergencesStillDiffer`. Only net/url refuses a malformed
@@ -2664,8 +2668,9 @@ percent escape (`%zz`, a lone `%`) or a space in the userinfo; pi sends those.
 Only the WHATWG parser refuses an IPv4 part past 255 (`256.0.0.1`). The WHATWG
 parser also resolves dot segments (`/a/../v1`, `%2e%2e`), reads `127.1` as
 `127.0.0.1`, leaves `|` in a path unescaped (the port sends `%7C`), and
-percent-decodes a host (`ex%61mple.com`, which net/url refuses). The SDKs
-re-serialize a query in the base URL (pi-messages does not), and @google/genai
+percent-decodes a host (`ex%61mple.com`, which net/url refuses). The
+anthropic and google SDKs re-serialize a query in the base URL (pi-messages does
+not; openai's rewriting is ported, `openaiRequestURL`), and @google/genai
 puts `alt=sse` before a fragment in the base URL, where the port's lands inside
 it. Not in the capture, measured ad hoc: pi runs a non-ASCII host through UTS
 46, while the port leaves it to net/http, which punycodes the Host header

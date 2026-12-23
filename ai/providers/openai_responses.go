@@ -339,7 +339,7 @@ func StreamOpenAIResponses(ctx context.Context, model *ai.Model, req ai.Transcri
 			} else {
 				output.StopReason = ai.StopError
 			}
-			output.ErrorMessage = withChatGPTUsageHint(err.Error())
+			output.ErrorMessage = withChatGPTUsageHint(providerErrorText(err))
 			stream.Push(ai.AssistantMessageEvent{Type: ai.EventError, Reason: output.StopReason, Error: output})
 			stream.End()
 		}
@@ -406,7 +406,10 @@ func StreamOpenAIResponses(ctx context.Context, model *ai.Model, req ai.Transcri
 				o.set("x-session-id", opts.SessionID)
 			} else {
 				if compat.SessionAffinityFormat == sessionAffinityOpenAI {
-					o.set("session_id", opts.SessionID)
+					// Hyphenated since upstream c5d397835: proxies drop
+					// header names with an underscore. Chat completions
+					// still sends session_id.
+					o.set("session-id", opts.SessionID)
 				}
 				o.set("x-client-request-id", opts.SessionID)
 			}
@@ -449,7 +452,7 @@ func StreamOpenAIResponses(ctx context.Context, model *ai.Model, req ai.Transcri
 		// The SDK's buildURL makes the request URL with `new URL(...)` before
 		// anything else about the request, and fetch sends what that makes of
 		// it (requestURL).
-		url, err := requestURL(sdkJoinURL(baseURL, "/responses"))
+		url, err := openaiRequestURL(baseURL, "/responses")
 		if err != nil {
 			fail(err)
 			return
@@ -730,6 +733,7 @@ func StreamOpenAIResponses(ctx context.Context, model *ai.Model, req ai.Transcri
 			if err := backfillReasoningSignatures(jsGet(response, "output")); err != nil {
 				return err
 			}
+			appendOpenAIReasoningRemovals(output, jsGet(response, "input_transformations"))
 			// pi rewrites the block in place, so whatever ends the stream —
 			// done, or an error such as a content-filtered incomplete — carries
 			// the backfilled signature.
@@ -1467,6 +1471,12 @@ func responsesInput(model *ai.Model, req ai.TranscriptContext, configurationUpda
 					if isDifferentModel || !strings.HasPrefix(itemID, itemIDPrefix) {
 						itemID = ""
 					}
+					// OpenAI returns calls with status "completed"; one replayed
+					// without it no longer matches the history the API keeps, and
+					// from GPT-6.2 on it drops the reasoning that follows
+					// (prefix_mismatch, upstream 69a699348, #12367). Always
+					// "completed": a stream that ends inside a call fails, and a
+					// failed message is not replayed.
 					var item map[string]any
 					if isGrammar {
 						input, gerr := grammarToolInput(v.Name, v.Arguments, property)
@@ -1474,13 +1484,13 @@ func responsesInput(model *ai.Model, req ai.TranscriptContext, configurationUpda
 							return nil, gerr
 						}
 						item = map[string]any{
-							"type": "custom_tool_call", "call_id": callID, "name": v.Name,
+							"type": "custom_tool_call", "call_id": callID, "name": v.Name, "status": "completed",
 							"input": sanitizeSurrogates(input),
 						}
 					} else {
 						args, _ := jstext.Stringify(orEmptyArguments(v))
 						item = map[string]any{
-							"type": "function_call", "call_id": callID, "name": v.Name,
+							"type": "function_call", "call_id": callID, "name": v.Name, "status": "completed",
 							"arguments": args,
 						}
 					}
@@ -1924,6 +1934,41 @@ func jsReadError(of any, key string) error {
 		name = "null"
 	}
 	return fmt.Errorf("Cannot read properties of %s (reading '%s')", name, key)
+}
+
+// appendOpenAIReasoningRemovals is pi's appendReasoningRemovals (upstream
+// 03de604b8): it records the replayed reasoning items the API withheld from
+// the model as the `openai_input_transformations` diagnostic, each as
+// {type, id, action, reason}, an absent member left out. From GPT-6.2 on,
+// OpenAI removes reasoning that follows an edit of earlier input
+// (prefix_mismatch) or that another organization, end user or model made, and
+// reports it again on every later request that replays the item. turn_boundary
+// removals are left out: a model that uses only the current turn's reasoning
+// reports every earlier item on each request. A report of any other shape is
+// ignored.
+func appendOpenAIReasoningRemovals(output *ai.AssistantMessage, transformations any) {
+	list, _ := transformations.([]any)
+	var removals []any
+	for _, t := range list {
+		if jsGet(t, "type") != "reasoning" || jsGet(t, "action") != "removed" || jsGet(t, "reason") == "turn_boundary" {
+			continue
+		}
+		entry := ai.OrderedObject{}
+		for _, key := range []string{"type", "id", "action", "reason"} {
+			if v := jsGet(t, key); v != jsUndefined {
+				entry = append(entry, ai.OrderedField{Key: key, Value: v})
+			}
+		}
+		removals = append(removals, entry)
+	}
+	if len(removals) == 0 {
+		return
+	}
+	output.Diagnostics = append(output.Diagnostics, ai.Diagnostic{
+		Type:      "openai_input_transformations",
+		Timestamp: nowMillis(),
+		Details:   ai.OrderedObject{{Key: "transformations", Value: removals}},
+	})
 }
 
 // jsStringField is a value pi assigns to one of the message's string fields

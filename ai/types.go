@@ -1389,10 +1389,10 @@ type ProviderRequestOptions struct {
 	// its request a timeout. Every adapter's own client also gives up at
 	// undici's headersTimeout, 300 seconds, as pi's fetch does whatever
 	// timeoutMs says, so a zero TimeoutMs, or one above 300000, waits 300
-	// seconds, and the openai loops then fail with openai 7.19.0's text for
+	// seconds, and the openai loops then fail with the openai SDK's text for
 	// undici's timeout rather than "Request timed out.". Only a custom
 	// HTTPClient waits longer, and TimeoutMs does not reach one (see
-	// HTTPClient); google-generative-ai, which refuses one, cannot.
+	// HTTPClient).
 	TimeoutMs int
 	// MaxRetries caps client-side retry attempts for providers that support them.
 	MaxRetries int
@@ -1403,9 +1403,8 @@ type ProviderRequestOptions struct {
 	// HTTPClient overrides the client used for provider HTTP requests (pi
 	// StreamOptions.fetch). Nil keeps each provider's default client, and so
 	// does http.DefaultClient: it is the Go stand-in for the globalThis.fetch
-	// that pi treats as equivalent to unset. The google-generative-ai adapter
-	// rejects any other value, mirroring pi's `options.fetch !== globalThis.fetch`
-	// guard, because @google/genai cannot take a custom fetch.
+	// that pi treats as equivalent to unset. Every adapter takes one, as pi's
+	// do since google-generative-ai joined them (upstream f72f799a).
 	//
 	// An override owns its own transport, so neither bound the default client
 	// puts on the wait for headers reaches it: undici's 300-second
@@ -1414,7 +1413,7 @@ type ProviderRequestOptions struct {
 	// deliberate divergence (docs/UPSTREAM.md D13) whose cap is the caller's
 	// to reproduce. It does not affect WebSocket transports.
 	//
-	// The openai adapters read an override's streamed body as openai 7.19.0
+	// The openai adapters read an override's streamed body as the openai SDK
 	// does, racing each read against the request's context: Read is called on
 	// a goroutine of its own, and once the context is done a pending Read gets
 	// 100ms (docs/UPSTREAM.md D88). An error it returns by then, other than
@@ -1458,11 +1457,15 @@ type StreamOptions struct {
 	// repetition_penalty. The adapter merges them over Model.SamplingParams per
 	// key. Only the OpenAI-compatible adapters (completions, responses) apply
 	// them; other APIs ignore them.
-	SamplingParams            map[string]any
-	MaxTokens                 *int
-	Transport                 Transport
-	CacheRetention            CacheRetention
-	SessionID                 string
+	SamplingParams map[string]any
+	MaxTokens      *int
+	Transport      Transport
+	CacheRetention CacheRetention
+	SessionID      string
+	// DisableContinuation sends the request on its own even when the provider
+	// could continue the session's last reply (Anthropic message threads), and
+	// leaves that reply for the next request (pi StreamOptions.disableContinuation).
+	DisableContinuation       bool
 	WebSocketConnectTimeoutMs int
 	Metadata                  map[string]any
 }

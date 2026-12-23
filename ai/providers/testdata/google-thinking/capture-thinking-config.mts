@@ -3,7 +3,7 @@
 // the oracle behind TestGoogleThinkingConfigMatchesPi in this package.
 //
 //   node --experimental-strip-types capture-thinking-config.mts <extraction> <out.json> <sha>
-//   e.g. ... capture-thinking-config.mts <dir> thinking-config-e3bc05e8.json e3bc05e8
+//   e.g. ... capture-thinking-config.mts <dir> thinking-config-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds packages/ai at <sha> (`git archive <sha> packages/ai` from
 // the upstream clone) and a node_modules resolving pi-ai's dependencies (the npm
@@ -44,6 +44,8 @@ type Case = {
 	// A json_schema tool with strict "require": unsupported on non-Gemini-3 ids,
 	// so building its declaration throws.
 	strictRequiredTool?: boolean;
+	// The model's compat (upstream ab4f5645a).
+	compat?: Record<string, unknown>;
 };
 
 // The shipped catalog's shapes for the three Gemini families that use levels.
@@ -162,6 +164,29 @@ const cases: Case[] = [
 	{ name: "id/gemini two-digit major uses levels", id: "gemini-10-flash", reasoning: "low" },
 	{ name: "id/gemini 4 after a path prefix uses levels", id: "models/gemini-4-pro", reasoning: "low" },
 	{ name: "id/gemma 4 inside a longer name uses levels", id: "codegemma4", reasoning: "low" },
+
+	// xhigh (upstream 001ffff32): XHIGH for a level model, the high budget for
+	// a budget one.
+	{ name: "xhigh/level model", id: "gemini-3.8-flash", thinkingLevelMap: { xhigh: "xhigh" }, reasoning: "xhigh" },
+	{ name: "xhigh/max maps to xhigh", id: "gemini-3.8-flash", thinkingLevelMap: { max: "XHigh" }, reasoning: "max" },
+	{ name: "xhigh/2.5 pro budget", id: "gemini-2.5-pro", thinkingLevelMap: { xhigh: "xhigh" }, reasoning: "xhigh" },
+	{ name: "xhigh/2.5 flash lite budget", id: "gemini-2.5-flash-lite", thinkingLevelMap: { xhigh: "xhigh" }, reasoning: "xhigh" },
+	{ name: "xhigh/2.5 flash budget", id: "gemini-2.5-flash", thinkingLevelMap: { xhigh: "xhigh" }, reasoning: "xhigh" },
+	{ name: "xhigh/unknown family budget", id: "gemini-2.0-flash", thinkingLevelMap: { xhigh: "xhigh" }, reasoning: "xhigh" },
+	{
+		name: "xhigh/custom high budget",
+		id: "gemini-2.5-pro",
+		thinkingLevelMap: { xhigh: "xhigh" },
+		reasoning: "xhigh",
+		thinkingBudgets: { high: 777 },
+	},
+
+	// compat.thinkingConfig wins over the id (upstream ab4f5645a).
+	{ name: "compat/level on an unknown id", id: "my-model", compat: { thinkingConfig: "level" }, reasoning: "medium" },
+	{ name: "compat/budget on a level id", id: "gemini-3.8-flash", compat: { thinkingConfig: "budget" }, reasoning: "medium" },
+	{ name: "compat/disabled level model with off unsupported", id: "my-model", compat: { thinkingConfig: "level" }, thinkingLevelMap: { off: null } },
+	{ name: "compat/strict tools on an unknown id", id: "my-model", compat: { supportsStrictMode: true }, strictRequiredTool: true },
+	{ name: "compat/no strict tools on a gemini 3 id", id: "gemini-3.8-flash", compat: { supportsStrictMode: false }, strictRequiredTool: true },
 ];
 
 function googleModel(c: Case) {
@@ -173,6 +198,7 @@ function googleModel(c: Case) {
 		baseUrl: "https://example.invalid/v1beta",
 		reasoning: c.modelReasoning ?? true,
 		...(c.thinkingLevelMap !== undefined && { thinkingLevelMap: c.thinkingLevelMap }),
+		...(c.compat !== undefined && { compat: c.compat }),
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128000,

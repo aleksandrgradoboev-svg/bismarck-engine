@@ -721,7 +721,7 @@ func TestSDKErrorTextQuotesAFailedRead(t *testing.T) {
 		want string
 	}{
 		{"whole body", strings.NewReader(`{"error":{"message":"x"}}`), `{"error":{"message":"x"}}`},
-		{"dropped connection", io.MultiReader(strings.NewReader(`{"err`), iotest.ErrReader(errTerminated)), "terminated"},
+		{"dropped connection", io.MultiReader(strings.NewReader(`{"err`), iotest.ErrReader(terminatedError(io.ErrUnexpectedEOF))), "terminated"},
 		{"custom body aborted", io.MultiReader(strings.NewReader(`{"err`), iotest.ErrReader(context.Canceled)), "This operation was aborted"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

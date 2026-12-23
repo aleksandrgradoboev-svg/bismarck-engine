@@ -16,7 +16,7 @@ import (
 )
 
 // This file ports how pi's two openai adapters read a streamed response: the
-// openai SDK's Stream.fromSSEResponse over _iterSSEMessages (openai 7.19.0,
+// openai SDK's Stream.fromSSEResponse over _iterSSEMessages (openai 7.59.0,
 // core/streaming.js and internal/decoders/line.js — the version pi-ai's
 // package-lock.json entry locks, nested under packages/ai since ab30693d6).
 // Both adapters iterate the SDK's Stream, so both Go loops read their body

@@ -1,0 +1,97 @@
+{
+	"source": "upstream 2b0a123de packages/ai/src/api, @anthropic-ai/sdk 0.124.0 sha512-cN5O8i9UVxHeOQAzj/XjshWXG8KiibJDw9OGpH2Z/eR3n/RBxdoLxDJOcfqAJWvjaMDFfHTBADU04hWRJVkDyA==, openai 7.19.0 sha512-MX2s3u2L5racTO0CC/SWpCOasJQBCJrqLKXK+l82cAhdeF8mPMBEe/gxMm0ZFa2xpKpOFLRjxv5afYEZbBXmbQ==, @google/genai 2.21.0 sha512-+PDtco2/Z0ONdzCGekCoCT+O1VJS9xJQNN4XzQpXG/t3El/SWWMkCWlFRO1KmivOHPa4Q0VjUYu1HBKCZ/v33Q==, node v26.4.0 (undici 8.5.0)",
+	"runs": [
+		{
+			"api": "anthropic-messages",
+			"mode": "an abort from the callback with the next read already in",
+			"status": 200,
+			"segments": [
+				"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-sonnet-4-5\",\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"in hand\"}}\n\n",
+				"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" and more\"}}\n\n"
+			],
+			"observed": [
+				"message_start",
+				"content_block_start",
+				"content_block_delta"
+			],
+			"events": [
+				"start",
+				"text_start",
+				"text_delta",
+				"error"
+			],
+			"stopReason": "aborted",
+			"errorMessage": "Request was aborted",
+			"content": "[{\"type\":\"text\",\"text\":\"in hand\"}]",
+			"diagnostics": []
+		},
+		{
+			"api": "pi-messages",
+			"mode": "an abort from the callback with the next read already in",
+			"status": 200,
+			"segments": [
+				"data: {\"type\":\"start\"}\n\ndata: {\"type\":\"text_start\",\"contentIndex\":0}\n\ndata: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"in hand\"}\n\n",
+				"data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\" and more\"}\n\n"
+			],
+			"observed": [
+				"start",
+				"text_start",
+				"text_delta"
+			],
+			"events": [
+				"start",
+				"text_start",
+				"text_delta",
+				"error"
+			],
+			"stopReason": "aborted",
+			"errorMessage": "This operation was aborted",
+			"content": "[]",
+			"diagnostics": []
+		},
+		{
+			"api": "openai-completions",
+			"mode": "an abort from the callback with the next read already in",
+			"status": 200,
+			"segments": [
+				"data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"in\"}}]}\n\ndata: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"}}]}\n\ndata: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hand\"}}]}\n\n",
+				"data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and more\"}}]}\n\n"
+			],
+			"observed": [
+				""
+			],
+			"events": [
+				"start",
+				"text_start",
+				"text_delta",
+				"text_end",
+				"error"
+			],
+			"stopReason": "aborted",
+			"errorMessage": "Request was aborted",
+			"content": "[{\"type\":\"text\",\"text\":\"in\"}]",
+			"diagnostics": []
+		},
+		{
+			"api": "openai-responses",
+			"mode": "an abort from the callback with the next read already in",
+			"status": 200,
+			"segments": [
+				"data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"msg_1\",\"role\":\"assistant\",\"content\":[]}}\n\ndata: {\"type\":\"response.content_part.added\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}\n\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"in hand\"}\n\n",
+				"data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\" and more\"}\n\n"
+			],
+			"observed": [
+				"response.output_item.added"
+			],
+			"events": [
+				"start",
+				"text_start",
+				"error"
+			],
+			"stopReason": "aborted",
+			"errorMessage": "OpenAI Responses stream ended before a terminal response event",
+			"content": "[{\"type\":\"text\",\"text\":\"\"}]",
+			"diagnostics": []
+		}
+	]
+}

@@ -641,10 +641,12 @@ func safeNow(now func() time.Time, report func(error, durable.ReportInfo)) func(
 // DEFAULT_HARNESS_IDENTITY, upstream adc5fa9f, 04a93bad).
 //
 // DIVERGENCE (bismarck-engine): pi's default attributes requests to pi
-// (`{ attribution: PI_ATTRIBUTION }`); here it is pi-ai's defaults, with no
-// attribution, as agent.DefaultAgentIdentity is: a host attributes its
+// (`attribution: PI_ATTRIBUTION`); here it names only the client
+// "pi-durable", as pi's does too (ad224e730), as agent.DefaultAgentIdentity is: a host attributes its
 // requests through Options.Identity.
-var DefaultHarnessIdentity = ai.ClientIdentity{}
+var DefaultHarnessIdentity = ai.ClientIdentity{Client: &harnessClient}
+
+var harnessClient = "pi-durable"
 
 // currentModels is Options.ModelsFunc, or Options.Models returned at every
 // call, with the Harness identity applied (pi currentModels): a plain Models

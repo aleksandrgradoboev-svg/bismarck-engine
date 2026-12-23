@@ -20,12 +20,10 @@ Files: `utils/retry.ts`, `utils/provider-retry.ts`, `utils/overflow.ts`, `utils/
 | `51ba3ab5` | the backoff sleep removes its abort listener | — | n/a: `RetryAssistantCall` waits on a timer and `ctx.Done()` and stops the timer; nothing is left registered |
 | `32c7f6d7` | `request_too_large` only as a whole code | `ai/overflow.go` | ported; the lookaround classes are kept out of `(?i)` (RE2 folds U+212A and U+017F into them, JavaScript without "u" does not: checked against node) |
 | `e2e8a4fb` | OpenCode Go "decoded body exceeds N bytes" is an overflow | `ai/overflow.go` | ported, with pi's case; it also asserts the text is retryable, which is why overflow is checked first (`durable/harness` generation does) |
-| `4c992154` | "Connection error." keeps the deepest cause (`withCauseDetail`) | `ai/providers/retry.go` | ported for anthropic and both openai loops. **DIVERGENCE:** the reason is the `url.Error`'s `Err` (a refused dial's `*net.OpError` with its address, the counterpart of undici's socket error), not the bottom of the chain, which only loses words in Go; no Node code is added. The stream-abort, abort-before-response and base-url captures predate it and read the bare text: their rows now require the SDK's text and a reason after it (`sameErrorAsCapturedPi`); pi's reason is undici's text and can never equal net/http's |
-| `8a57d42a` | `onResponse` for every attempt that failed with an HTTP status | `ai/providers/retry.go` + four adapters | ported. Oracle `ai/providers/testdata/error-response/error-response-bd6ea5c9.json`, written for it: real pi's four adapters at bd6ea5c9 with the SDKs its lockfile pins (the npm build of pi-ai 1.10.0, integrity checked) against a loopback server, 20 runs; the script on bd6ea5c9 with 8a57d42a's hunks reverted reports nothing and differs in all 20. The older oracles' error rows (anthropic on-response, openai-stream http-400 and null body at 500) are answered there; the strict-tools fallback expects `[400 200]`, as pi's own case. **Skipped row:** google with a custom fetch, which pi's adapter takes since `f72f799a`, not ported |
+| `4c992154` | "Connection error." keeps the deepest cause (`withCauseDetail`) | `ai/providers/retry.go` | ported for anthropic and both openai loops. **DIVERGENCE:** the reason is the `url.Error`'s `Err` (a refused dial's `*net.OpError` with its address, the counterpart of undici's socket error), not the bottom of the chain, which only loses words in Go; no Node code is added. The stream-abort, abort-before-response and base-url captures predate it and read the bare text: their rows now require the SDK's text and a reason after it (`sameErrorAsCapturedPi`); pi's reason is undici's text and can never equal net/http's. Extended in §12 to google, `terminated`, `fetch failed` and openai's timeouts |
+| `8a57d42a` | `onResponse` for every attempt that failed with an HTTP status | `ai/providers/retry.go` + four adapters | ported. Oracle `ai/providers/testdata/error-response/error-response-bd6ea5c9.json`, written for it: real pi's four adapters at bd6ea5c9 with the SDKs its lockfile pins (the npm build of pi-ai 1.10.0, integrity checked) against a loopback server, 20 runs; the script on bd6ea5c9 with 8a57d42a's hunks reverted reports nothing and differs in all 20. The older oracles' error rows (anthropic on-response, openai-stream http-400 and null body at 500) are answered there; the strict-tools fallback expects `[400 200]`, as pi's own case. Its google row with a custom fetch runs since §12 |
 
-The openai-stream oracle stays at e3bc05e8 (openai 7.19.0): bd6ea5c9 pins openai 7.59.0, whose
-chat stream decoder reads differently (`finish_reason: null` on deltas), so reshooting it means
-porting the SDK step first. That is its own task, with `@google/genai` 2.21 → 3.6.1.
+The openai-stream oracle followed with the SDK step (§12).
 
 Not in this batch, from the same files: none left.
 
@@ -65,7 +63,7 @@ listed in the commit are caught.
 | `c158fa2ee` | `PipeTransport` | `mcp/pipe.go` | ported as library API (`Pipe`, `PipeHandlers`); pi uses it for pi-env's `RemoteProcess`, the engine has no remote environments yet |
 | `c717e647d` | numeric request ids echoed as strings | `mcp/jsonrpc.go`, `client.go`, `streamablehttp.go` | ported (`ownRequestKey`); pi's test fails with either half alone |
 | `b64e6badd` | SSE lines end at CR, LF or CRLF | `mcp/streamablehttp.go` | ported |
-| `da7e26cc8` | SSE lines read in linear time | `mcp/streamablehttp.go` | the bufio reader was linear already; kept linear in the rewrite, pi's 16 MiB case as a test. The other packages of the commit (ai SSE decoders, env, tui) belong to their own batches |
+| `da7e26cc8` | SSE lines read in linear time | `mcp/streamablehttp.go` | the bufio reader was linear already; kept linear in the rewrite, pi's 16 MiB case as a test. The commit's ai decoders: §13; env goes with durable, tui is E1 |
 | `4a8b60bc3` | `maxMessageBytes` on JSON replies; error bodies read only to the excerpt | `mcp/streamablehttp.go` | JSON limit ported; BOM dropped (also at the start of an SSE stream, as TextDecoder does); the error excerpt was already bounded, test added |
 | `f40984747` | a stream failing the size limit is cancelled | — | already so (`consumeSSE` defers `body.Close`); test added |
 
@@ -74,7 +72,7 @@ Next parts of the MCP batch: the stateless protocol (§4), then content, naming 
 n/a for the whole batch: OAuth (`bb266bf35`, `797e122cb`, `63ea042ce`, `22444492a`, `05ef087bc`,
 `268d21d13`, `39e6cd7da`, `908aa7b74`; the engine's MCP has no OAuth), the CLI and UI of
 `extensions/mcp` (`9b9cb30ae`, `4d72d05bc`, `be15fe3c1`, `3bae85274`; E1), licenses
-(`136a7b2d7`), README (`6536f8012`), a test-only change (`3345c2925`). Codemode-related
+(`136a7b2d7`), the README hunk of `6536f8012` (the commit itself: §13), a test-only change (`3345c2925`). Codemode-related
 (`4d1a0f0fa`, `3b308631d`, `d3a56cf94`, `c97567e53`) goes with the codemode batch.
 
 Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `mcp` and
@@ -375,3 +373,115 @@ What differs from pi:
 
 `codemodetool/testdata/description` holds pi's own sections, descriptions, hidden declarations and
 direct-call errors for seven loadouts; `capture.mjs` takes them.
+
+## 12. Provider SDKs: openai 7.59.0, @google/genai 3.6.1 (2026-12-23)
+
+Files: `packages/ai/src/api/{google-generative-ai,google-shared,openai-completions,openai-responses,
+openai-responses-shared}.ts`, `models.ts`, and the SDKs' own sources, 7.19.0 → 7.59.0 and
+2.21.0 → 3.6.1. @anthropic-ai/sdk moved 0.124.0 → 0.129.0 with nothing to port in what is captured.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `f72f799a4` | google takes a custom fetch; `CONTINUATION` is `length`, five new finish reasons are errors | `google.go` | ported; the custom client's errors and body are its own, as for the other adapters |
+| `117eac3a0` | a blocked prompt says so; an unfinished stream says how many chunks came | `google.go` | ported |
+| `001ffff32` | `xhigh` thinking: `XHIGH` for a level model, the high budget for a budget one | `google.go` | ported |
+| `fe8a6f5dc`, `ab4f5645a` | Gemini 3+ found after an id's prefix; `compat.{thinkingConfig,requiresToolCallId,supportsStrictMode}` over the id | `google.go` `googleCompat` | ported; the embedded catalog sets none of the flags until its next refresh, and the id decides until then |
+| `5531da4d6` | URL-safe base64 thought signatures are replayed | `google.go` | ported |
+| `03de604b8` | reasoning items OpenAI withheld are recorded as the `openai_input_transformations` diagnostic | `openai_responses.go` | ported, without Codex |
+| `69a699348` | replayed tool calls carry `status: "completed"` | `openai_responses.go` | ported |
+| `c5d397835` | `session-id` instead of `session_id` on responses | `openai_responses.go` | ported; completions keeps `session_id`, as pi's does |
+| `ccda1f74b` | output is priced `rate * tokens / 1e6`, a last bit from before | `ai/models.go` | ported; `imageOutput` prices image models, which the engine does not have |
+| openai SDK | a chat choice without `finish_reason` has `null`; a base URL's query follows the endpoint path, re-encoded; timeout errors carry a cause, so pi appends the reason | `openai.go`, `fetch_url.go`, `retry.go` | ported |
+| genai SDK | an error in any `data:` payload fails the stream, not only a bare JSON read; `continuationToken` is a known candidate member | `google.go` | ported |
+
+What changes for a host:
+
+- `OnProviderStreamEvent` gets chat chunks with `"finish_reason": null` where the wire had none.
+- An openai base URL with a query (`?api-version=...`) now works: the path no longer lands in it.
+- `StreamOptions.HTTPClient` is used by google-generative-ai, which refused it before.
+- Error texts are longer: `terminated: <reason>`, `fetch failed: <reason>`, `Request timed out.:
+  <reason>` (openai). pi-messages reports `terminated` and `fetch failed` alone, as pi does.
+
+Oracles taken again at bd6ea5c9 with the SDKs its lockfile pins: openai-stream, google-stream-events,
+google-thinking, base-url, stream-abort, jstrim, responses-midconvo; from the published 1.10.0 build:
+service-tier and calculate-cost. The others in `testdata` keep the versions they name. They ran on
+node 24, which joins HTTP chunks that arrive together into one body read where node 26 reads them one
+at a time (D86): the rows that hang on it are kept from node 26 in
+`stream-abort-node26-2b0a123de.json`.
+
+## 13. The rest of packages/ai, and the 1.10.0 model catalog (2026-12-23)
+
+Every commit to `packages/ai/src` and its `package.json` in `c3d8ce44..bd6ea5c9` was listed with its
+files and checked against this journal: the ones below had no decision, or one for another package.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `a758f3ae4`, `49fe0a237` | Anthropic message threads: with a session, a request continues the stored thread and sends only the new messages; a refused thread is resent whole | `anthropic_threads.go`, `anthropic.go` | ported; on for a base URL at api.anthropic.com, `compat.supportsMessageThreads` overrides, `StreamOptions.DisableContinuation` turns it off for a request |
+| `45344bd3a` | a session that exceeded the strict tool limits sends no strict tools again | `session_state.go` | ported; bounded, dropped by `ai.CleanupSessionResources` |
+| `4a6a58eb5`, `aa47cedce`, `4245b07b4` | a non-strict tool schema keeps its root `$defs`, `definitions`, `additionalProperties`, `$schema` | `anthropic.go` | ported |
+| `406e719a6` | strict conversion refuses a schema without a type | `constrained_sampling.go` | ported |
+| `4377bdf8c`, `a05e3a077` | OAuth requests may keep tool names; Claude Code 2.1.322 | `anthropic.go` | ported as `AnthropicOptions.ClaudeCodeToolNames` |
+| `da7e26cc8` | one linear SSE decoder; a CRLF split across reads is one line break; pi-messages joins an event's `data:` lines | `sse.go` | ported for anthropic and pi-messages |
+| `ede8bdca0`, `a9ee7a358`, `7bfc17716` | Copilot `reasoning_opaque` replayed; `reasoning_details` signatures kept | `openai.go`, `openai_reasoning_details.go` | ported |
+| `86918f9ee` | reasoning tokens read from the top of `usage` | `openai.go` | ported |
+| `ddf5868d2`, `9b911b409`, `e2cb38ac1`, `4bd98dd63` | OpenRouter's `native_finish_reason` recorded; an empty stop with MALFORMED_RESPONSE is retried | `openrouter_finish_reason.go` | ported |
+| `9627ebab8`, `1e7bc7213` | Ant Ling uses the deepseek thinking format; the old name still reads | `openai_compat.go` | ported |
+| `0a4fad548` | clamping max tokens leaves 15% of the estimate, and 32768 for the reply | `simple_options.go` | ported |
+| `f3a64af07` | a request cancelled during setup is aborted, not failed | `models_runtime.go`, `stream.go` | ported |
+| `7df308e0b` | checking auth uses the credential it read, and never refreshes a token | `models_runtime.go` | ported |
+| `ad224e730` | the User-Agent ends with the client: `pi-ai`, `pi-agent-core`, `pi-durable`, `pi-coding-agent` | `identity.go` and the three defaults | ported as `ClientIdentity.Client` |
+| `3e4f87265`, `139707002` | Qwen Token Plan: a key per plan, then the region's; the individual CN plan | `envkeys.go`, catalog | ported |
+| Anthropic SDK 0.129.0 | the OAuth beta joins `anthropic-beta` by a bare comma | `anthropic_federation.go` | ported; §12 said the SDK had nothing to port, and the federation capture had not been retaken |
+
+**Not done yet: `6536f8012`** (with `fab2c5353`, `8ffea8a1b`, `2bd2c2d0a`, `20c637b1a`, `af79b0c3d`,
+`55a5c6914`). pi checks tool arguments with its own package, `pi-schema`, instead of TypeBox. The
+model sees other error texts (`expected number, got string`, was `must be number`), every error of an
+array instead of the first, and more is coerced (one value for an array, `null` for an omitted optional
+property). §3 filed the commit as a README change. It is a module of its own and the next step;
+the engine keeps TypeBox's behavior until then, and `ai/testdata/tuple-items` stays at 59ca40cf.
+
+Not taken:
+
+- No consumer here: `getDefaultModelId` (`1b602e5b5`, `1fdd6b30f`), model rank and label (`93b64ba7f`,
+  `1de78bdf0`; llama.cpp presets), `cache-warming.ts` (`c9552c7d8`; p2), `chatApis`/`imageApis`
+  (`dbbee5c8d`; pi's models.json), exported `mergeHeaders` (`13002ed29`), the catalog's build time
+  (`c2a95128e`; p4), OpenRouter's account list (`3770d41ce`; p4).
+- `6382d8706`: a warning when a provider is signed out during a refresh of pi.dev's catalogs, which the
+  engine does not fetch. `073b0bae8`: merging a catalog per publish instead of per read, speed only.
+- `5bdf988b7` was reverted by `7fd1ee050`.
+- Adapters the engine does not have: Codex (`90b42bca6`, `36142c1c7`, `edfe6b2ef`, `fcc33744b`,
+  `a588a7bc4`, `b9aae3596`), Bedrock (`be269f57b`, `c89effc72`, `f81d4bfda`, `d4464a67e`), Mistral
+  (`2c2a77f9f`), Radius and its sign-in (`f25aecaa1`, `f7470d066`, `5c0917b7a`, `72e6db45a`,
+  `1d39ee368`), google-interactions (`e456b5e5d`).
+- Decision and image models: `0ec20e157`, `e5d93ea0a`, `c2f3a5cea`, `bff71c709`, `90ef46ffe`,
+  `9553d5834`, `604359311`, `c863bdf19`, `39bfcfca1`, `596540d43`, `d02145c49`, `a512c3fe2`,
+  `0e2fa0b81`, `47396cfb2`, `7c6aa9112`, `9a8156376`, `c80b089fb`, `f6b8d974f`, `1a6fcaeb0`,
+  `b5e9aa67f`.
+- Login pages (`a777bd5ff`, `cd55b232b`), JavaScript bundling and builds (`5c6ce2b32`, `da95cd79c`,
+  `64c96d00d`, `f85707971`, `6def70462`, `b4c2e92ac`), a comment (`d91ac96a4`).
+
+### The catalog
+
+`ai/models_catalog.json` is `JSON.stringify(MODELS)` of the published pi-ai 1.10.0. The same dump of
+1.4.0 gives the file it replaces byte for byte. 1599 models became 1693: 410 new, 316 gone, 733
+changed; new providers `google-ai-ultra` and `qwen-token-plan-individual-cn`. The three compat keys it
+adds are read already, except `supportsReasoningReplay`, which only Bedrock reads. The Gemini flags
+of §12 are now set by the catalog. The default models per provider are the 1.10.0 build's
+(`default-models-1.10.0.json`).
+
+What changes for a host:
+
+- `claude-sonnet-4-5` is no longer in the catalog under `anthropic`; the default model is
+  `anthropic/claude-sonnet-5-5`. A removed id given as `provider/id` still works, as a custom model
+  with the limits and prices of the provider's default.
+- The four `google-ai-ultra` models need pi's google-interactions API and an Ultra subscription's
+  sign-in: here they fail with `No API provider registered`. The same models with an API key are
+  under `google`.
+- With `SessionID` set, requests to api.anthropic.com use message threads.
+- `CleanupSessionResources(sessionID)` frees what the adapters keep for a session; the kept states are
+  bounded, so not calling it leaks nothing without limit. The durable harness's call goes with durable.
+
+Oracles taken again at bd6ea5c9: anthropic-sse, pi-messages-events, anthropic-on-response; from 1.10.0:
+anthropic-federation, default models. The other captures of `ai/` were run too: they differ from the
+files kept only in versions, except tuple-items (above) and tools-only, which reads a helper pi has since
+renamed.

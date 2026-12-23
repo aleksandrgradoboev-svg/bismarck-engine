@@ -122,6 +122,12 @@ func makeJSONSchemaNodeStrict(schema *ai.Schema, isUnsupportedKeyword unsupporte
 		}
 	}
 
+	// OpenAI strict mode rejects nodes without a type; a bare enum counts as
+	// typed, a bare const does not (pi 406e719a6).
+	if schema.Type == "" && schema.AnyOf == nil && schema.Enum == nil {
+		return &unsupportedStrictJSONSchemaError{"schemas without a type are unsupported"}
+	}
+
 	if schema.AnyOf != nil {
 		if len(schema.AnyOf) == 0 {
 			return &unsupportedStrictJSONSchemaError{"anyOf must contain at least one schema"}

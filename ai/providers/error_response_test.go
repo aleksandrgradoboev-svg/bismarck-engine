@@ -83,12 +83,6 @@ func TestErrorResponsesReachOnResponseLikePi(t *testing.T) {
 	for _, run := range capture.Runs {
 		row := capture.Rows[rows[run.Row]]
 		t.Run(run.Adapter+"/"+run.Row, func(t *testing.T) {
-			if run.Adapter == "google" && row.CustomNullBody {
-				// pi's Google adapters take a custom fetch since f72f799a
-				// (#12103); this one still refuses it before any request.
-				// Queued in docs/sync-v1.10.0.md.
-				t.Skip("google custom fetch: upstream f72f799a not ported yet")
-			}
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)

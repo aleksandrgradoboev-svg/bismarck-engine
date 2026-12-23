@@ -3,7 +3,7 @@
 // behind TestStreamAbortMatchesPi in this package.
 //
 //   node --experimental-strip-types capture.mts <extraction> <out.json> <sha>
-//   e.g. ... capture.mts <dir> stream-abort-2b0a123de.json 2b0a123de
+//   e.g. ... capture.mts <dir> stream-abort-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds `git archive <sha> packages/ai package-lock.json` from the
 // upstream clone, plus a node_modules resolving pi-ai's dependencies (the npm
@@ -25,8 +25,9 @@
 // openai-responses and pi-messages adapters run every mode (the SDK adapters'
 // request modes are abort-before-response's, and anthropic's error-body drop
 // is K18's); google-generative-ai runs the error-body modes but the retryable
-// drop, the no-response ones and "an abort from the callback on the last event
-// of a body already complete". Modes:
+// drop, the no-response ones, those of a custom fetch (taken since f72f799a) but
+// the hanging body, and "an abort from the callback on the last event of a body
+// already complete". Modes:
 //   - "an abort while a read is pending": the signal aborts 150ms after the
 //     first segment is written, while the adapter waits on its next read;
 //   - "an abort from the callback with events left in its read": the
@@ -35,7 +36,9 @@
 //     the segment's last one;
 //   - "an abort from the callback with the next read already in": both
 //     segments go out in one socket write, and the callback aborts on the
-//     first segment's first event;
+//     first segment's first event. node 24 hands both to one body read
+//     (recorded as readsJoined), node 26 one at a time: its rows, at
+//     2b0a123de, are kept in stream-abort-node26-2b0a123de.json;
 //   - "an abort from the callback on the last event of a body already
 //     complete": both segments and the terminating chunk go out in one
 //     socket write — the body has ended before the adapter reads it, and no
@@ -73,10 +76,10 @@
 //     whose SDK takes timeoutMs: anthropic-messages and both openai loops)
 //     the server holds the request past timeoutMs, 200; and "a custom fetch
 //     rejects" (customFetchError), with its own error or with one that says
-//     it timed out, and (the SDK adapters) with an AbortError of its own.
+//     it timed out, and (all but pi-messages) with an AbortError of its own.
 //     pi-messages and google never hand timeoutMs to fetch and wait on
 //     undici's 300s headers timeout (D13), too long to capture;
-//   - a custom fetch and an abort (anthropic, pi-messages): "a custom fetch
+//   - a custom fetch and an abort: "a custom fetch
 //     rejects once the signal aborts" (150ms into the call, with
 //     customFetchError); "a custom fetch's body ignores an abort from the
 //     callback" (the body delivers the whole stream, one segment per read,
@@ -87,7 +90,7 @@
 //   - "a custom fetch's body hangs, ignoring an abort while a read is
 //     pending" (the openai adapters only): the body delivers the first
 //     segment, and its next read never settles; the signal aborts 150ms
-//     later, while the adapter waits on that read. openai 7.19.0 races each
+//     later, while the adapter waits on that read. The openai SDK races each
 //     body read against the signal, so the stream still ends; the other
 //     adapters' pi would wait on that read forever.
 // Recorded per run: the status and segments the server wrote, the event types
@@ -122,7 +125,7 @@ for (const name of ["@anthropic-ai/sdk", "openai", "@google/genai"]) {
 	// (packages/ai/node_modules/<name>, as openai is since ab30693d6) or the
 	// root one (node_modules/<name>). Where the lockfile nests a copy for
 	// pi-ai, pi-ai must resolve that one.
-	const resolvedKey = path.relative(extraction, dir);
+	const resolvedKey = path.relative(extraction, dir).split(path.sep).join("/");
 	const key = resolvedKey.startsWith("..") || path.isAbsolute(resolvedKey) ? `node_modules/${name}` : resolvedKey;
 	const nestedKey = `packages/ai/node_modules/${name}`;
 	const locked = lock.packages[key];
@@ -135,6 +138,21 @@ for (const name of ["@anthropic-ai/sdk", "openai", "@google/genai"]) {
 }
 
 const load = async (file: string) => import(pathToFileURL(path.join(src, file)).href);
+
+// readsJoined is whether this node hands the HTTP chunks that arrived together
+// to one body read. node 26 delivers one chunk per read; node 24 joins what is
+// buffered, as Go's reader does (the same with undici 7.28, 8.5 and 8.12).
+const readsJoined = await (async () => {
+	const probe = net.createServer((sock) => {
+		sock.on("error", () => {});
+		sock.once("data", () => sock.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n1\r\nb\r\n0\r\n\r\n"));
+	});
+	await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+	const response = await fetch(`http://127.0.0.1:${(probe.address() as net.AddressInfo).port}`);
+	const first = await response.body!.getReader().read();
+	probe.close();
+	return first.value!.length === 2;
+})();
 
 type Mode =
 	| "an abort while a read is pending"
@@ -193,7 +211,7 @@ const customRejectsTimedOut: Mode = "a custom fetch rejects with a timeout";
 const customTimeoutError = "the custom fetch timed out";
 const customRejectsAbortError: Mode = "a custom fetch rejects with an AbortError of its own";
 const noResponseModes = [refused, refusedAtTimedOutPath, closes, notHTTP, badHeader, customRejects, customRejectsTimedOut];
-// The modes only the adapters whose SDK wraps a rejected fetch run.
+// The modes the adapters whose SDK wraps a rejected fetch run.
 const sdkNoResponseModes = [timesOut, customRejectsAbortError];
 const badHeaderValue = `a${String.fromCharCode(1)}b`;
 const customRejectsOnAbort: Mode = "a custom fetch rejects once the signal aborts";
@@ -288,7 +306,7 @@ const adapters = [
 		provider: "google",
 		id: "gemini-2.5-flash",
 		module: await load("api/google-generative-ai.ts"),
-		modes: [completeBody, errorBody, errorBodyDrops, retryableErrorBody, ...noResponseModes],
+		modes: [completeBody, errorBody, errorBodyDrops, customBody, retryableErrorBody, ...noResponseModes, customRejectsAbortError, ...customAbortModes],
 		segments: [
 			dataEvent({ candidates: [{ content: { parts: [{ text: "in hand" }], role: "model" } }] }),
 			dataEvent({
@@ -420,7 +438,7 @@ for (const a of adapters) {
 			return new Response(body, { status: 429, headers: { "content-type": "application/json", "retry-after": "120" } });
 		};
 		// The whole stream as the ignoring body delivers it, one read each.
-		const whole = [...a.segments, (a as { finish?: string }).finish ?? ""];
+		const whole = [...a.segments, (a as { finish?: string }).finish ?? ""].filter((s) => s !== "");
 		// The custom fetches that meet an abort: one that rejects once the
 		// signal aborts, one whose body ignores the signal, one whose body's
 		// next read fails once it aborts.
@@ -511,6 +529,7 @@ for (const a of adapters) {
 			api: a.api,
 			mode,
 			...(answer ? { status: Number.parseInt(status), segments } : {}),
+			...(mode === "an abort from the callback with the next read already in" && readsJoined ? { readsJoined } : {}),
 			...(retryable ? { retryAfter: "120", maxRetries: 1 } : {}),
 			...(mode === customBody ? { status: 200, segments: a.segments.slice(0, 1), customBodyError } : {}),
 			...(mode === customRetryableErrorBody ? { status: 429, segments: [errorBodyStart], customBodyError } : {}),

@@ -59,7 +59,6 @@ const googleNoKeyErr = "No API key for provider: test-google"
 // vacuously.
 func TestGoogleStreamSimpleMissingKeyPreemptsOtherSetupFailures(t *testing.T) {
 	req := ai.Context{Messages: []ai.Message{ai.NewUserText("hi", 1)}}
-	customClient := &http.Client{}
 
 	cases := []struct {
 		name    string
@@ -75,16 +74,6 @@ func TestGoogleStreamSimpleMissingKeyPreemptsOtherSetupFailures(t *testing.T) {
 					ProviderRequestOptions: ai.ProviderRequestOptions{APIKey: apiKey},
 				}}
 			},
-		},
-		{
-			name:  "preempts the custom-fetch guard",
-			model: func() *ai.Model { return googleAuthModel(nil) },
-			opts: func(apiKey string) *ai.SimpleStreamOptions {
-				return &ai.SimpleStreamOptions{StreamOptions: ai.StreamOptions{
-					ProviderRequestOptions: ai.ProviderRequestOptions{APIKey: apiKey, HTTPClient: customClient},
-				}}
-			},
-			control: "Custom fetch is not supported by the Google Generative AI adapter",
 		},
 		{
 			name: "preempts an unmappable thinking level",
@@ -134,22 +123,6 @@ func TestGoogleStreamSimpleMissingKeyWithNilOptions(t *testing.T) {
 	}
 	if final.ErrorMessage != googleNoKeyErr {
 		t.Fatalf("error = %q, want %q", final.ErrorMessage, googleNoKeyErr)
-	}
-}
-
-// TestGoogleStreamKeepsCustomFetchPrecedence guards the OTHER half: 8b5899dce
-// touched streamSimple only, so the full Stream path must keep reporting the
-// custom-fetch guard ahead of its in-stream key check (google.go:362 before
-// :366, deliberately "as it does in pi").
-func TestGoogleStreamKeepsCustomFetchPrecedence(t *testing.T) {
-	req := ai.Context{Messages: []ai.Message{ai.NewUserText("hi", 1)}}
-	opts := &GoogleOptions{StreamOptions: ai.StreamOptions{
-		ProviderRequestOptions: ai.ProviderRequestOptions{HTTPClient: &http.Client{}},
-	}}
-	_, final := drainSimple(StreamGoogle(context.Background(), googleAuthModel(nil), ai.NormalizeContext(req), opts))
-	const want = "Custom fetch is not supported by the Google Generative AI adapter"
-	if final.ErrorMessage != want {
-		t.Fatalf("error = %q, want %q", final.ErrorMessage, want)
 	}
 }
 

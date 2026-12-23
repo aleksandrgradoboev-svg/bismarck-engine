@@ -23,7 +23,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
@@ -735,19 +734,6 @@ func (c *piMessagesConverter) convert(ev piMessagesEvent) (ai.AssistantMessageEv
 	return ai.AssistantMessageEvent{Type: ai.EventType(ev.Type), Partial: c.partial.Clone()}, nil
 }
 
-// piMessagesFrameData is pi parsePiMessagesEvent's text: the first `data:`
-// line of a frame, JS-trimmed. ok is false when the frame has none, or when it
-// is empty or `[DONE]`, which pi passes over without parsing.
-func piMessagesFrameData(frame string) (string, bool) {
-	for _, line := range strings.Split(frame, "\n") {
-		if strings.HasPrefix(line, "data:") {
-			data := jstext.Trim(line[5:])
-			return data, data != "" && data != "[DONE]"
-		}
-	}
-	return "", false
-}
-
 // decodePiMessagesEvent is pi's JSON.parse of a frame's data plus
 // readPiMessagesEvents' `if (event)`: yielded is false for a JS-falsy value
 // (null, false, 0, -0, "" — and 1e-400, which parses to 0). An object's members
@@ -805,24 +791,20 @@ func piMessagesPrimitiveString(data string) string {
 	return ""
 }
 
-// readPiMessagesEvents consumes the SSE body: frames are separated by "\n\n",
-// CRLF is normalized to "\n", and a trailing non-terminal buffer is flushed.
-// The body is text as pi's TextDecoder makes it: one byte-order mark at the
-// very start is dropped, and invalid UTF-8 becomes U+FFFD per maximal subpart
-// (jstext.DecodeUTF8); a frame ends at a line break, which never belongs to a
-// multi-byte sequence, so decoding each frame is decoding the body.
-// handle returns false to stop early (a terminal event was seen), and its
-// error ends the read. A frame that is not JSON fails the read, as pi's
-// JSON.parse throw does. Port of readPiMessagesEvents.
+// readPiMessagesEvents consumes the SSE body, which sseDecoder splits into
+// events. An event's data is JS-trimmed; pi passes over an empty one and
+// `[DONE]` without parsing. handle returns false to stop early (a terminal
+// event was seen), and its error ends the read. Data that is not JSON fails
+// the read, as pi's JSON.parse throw does. Port of readPiMessagesEvents.
 //
 // pi never checks its signal here, and neither does this: an abort reaches
 // the reading only through the body — the port's own client's body rejects
 // the read the abort cuts short, or the next one, as undici's fetch does
 // (fetchBody), even the one that would report a body already complete; a
 // custom client's body goes on as it goes on. What an earlier read
-// delivered is still framed and handled first.
+// delivered is still handled first.
 //
-// onEvent, when non-nil, observes every yielded frame's parsed value — objects
+// onEvent, when non-nil, observes every yielded event's parsed value — objects
 // as ai.OrderedObject, unknown fields and the terminal done/error included —
 // before it is converted (pi's onProviderStreamEvent, upstream 002fc8385); its
 // error ends the read. The value is a decode of its own, made only when
@@ -831,91 +813,55 @@ func piMessagesPrimitiveString(data string) string {
 // fails with the port's guard (progressReader).
 func readPiMessagesEvents(body io.Reader, onEvent func(any) error, handle func(piMessagesEvent) (bool, error)) error {
 	body = &progressReader{r: body, provider: "pi-messages"}
-	// emit handles one frame and reports whether to keep reading.
-	emit := func(frame string) (bool, error) {
-		if !utf8.ValidString(frame) {
-			frame = jstext.DecodeUTF8([]byte(frame))
-		}
-		data, ok := piMessagesFrameData(frame)
-		if !ok {
-			return true, nil
-		}
-		ev, yielded, err := decodePiMessagesEvent(data)
-		if err != nil {
-			return false, err
-		}
-		if !yielded {
-			return true, nil
-		}
-		if onEvent != nil {
-			value, err := ai.DecodeOrderedValue([]byte(data))
-			if err != nil {
-				return false, err // unreachable: data parsed above
+	// emit handles the events of one read and reports whether to keep reading.
+	emit := func(events []sseEvent) (bool, error) {
+		for _, event := range events {
+			data := jstext.Trim(event.data)
+			if data == "" || data == "[DONE]" {
+				continue
 			}
-			if err := onEvent(value); err != nil {
+			ev, yielded, err := decodePiMessagesEvent(data)
+			if err != nil {
+				return false, err
+			}
+			if !yielded {
+				continue
+			}
+			if onEvent != nil {
+				value, err := ai.DecodeOrderedValue([]byte(data))
+				if err != nil {
+					return false, err // unreachable: data parsed above
+				}
+				if err := onEvent(value); err != nil {
+					return false, err
+				}
+			}
+			if more, err := handle(ev); err != nil || !more {
 				return false, err
 			}
 		}
-		return handle(ev)
+		return true, nil
 	}
+	var sse sseDecoder
 	buf := make([]byte, 32*1024)
-	var pending string
-	// atStart is whether pending still holds the body's first bytes, which
-	// may be the byte-order mark the decoder drops.
-	atStart := true
 	for {
 		n, readErr := body.Read(buf)
-		chunk := string(buf[:n])
-		if atStart {
-			switch head := pending + chunk; {
-			case strings.HasPrefix(head, piMessagesBOM):
-				pending, chunk, atStart = "", head[len(piMessagesBOM):], false
-			case readErr != nil || !strings.HasPrefix(piMessagesBOM, head):
-				pending, chunk, atStart = "", head, false
-			default:
-				pending = head
-				continue // too few bytes yet to tell
-			}
+		events, err := sse.push(buf[:n])
+		if err != nil {
+			return err // unreachable: this decoder has no line limit
 		}
-		if chunk != "" {
-			// Normalize the whole accumulated buffer (pi: buffer.replace(/\r\n/g,
-			// "\n") each read), so a "\r\n" split across two reads still collapses.
-			// pending holds only an unframed remainder, so the re-scan stays cheap.
-			pending = strings.ReplaceAll(pending+chunk, "\r\n", "\n")
-			for {
-				split := strings.Index(pending, "\n\n")
-				if split == -1 {
-					break
-				}
-				frame := pending[:split]
-				pending = pending[split+2:]
-				more, err := emit(frame)
-				if err != nil {
-					return err
-				}
-				if !more {
-					return nil
-				}
-			}
+		if more, err := emit(events); err != nil || !more {
+			return err
 		}
 		if readErr == io.EOF {
-			break
+			_, err := emit(sse.end())
+			return err
 		}
 		if readErr != nil {
 			return readErr
 		}
 	}
-	if jstext.Trim(jstext.DecodeUTF8([]byte(pending))) != "" {
-		if _, err := emit(pending); err != nil {
-			return err
-		}
-	}
-	return nil
 }
-
-// piMessagesBOM is the UTF-8 byte-order mark a TextDecoder drops from the start
-// of what it decodes.
-const piMessagesBOM = "\xEF\xBB\xBF"
 
 // createPiMessagesErrorEvent builds the terminal error event for a thrown
 // failure, attaching the response-failure diagnostic for non-aborted

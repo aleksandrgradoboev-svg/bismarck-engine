@@ -389,11 +389,11 @@ func TestDiffDetectAntLing(t *testing.T) {
 		m.ThinkingLevelMap = ai.ThinkingLevelMap{"high": strPtr("high")}
 	})
 	c := getOpenAICompat(model)
-	// pi: ant-ling -> thinkingFormat=ant-ling, maxTokensField=max_tokens (useMaxTokens),
+	// pi: ant-ling -> thinkingFormat=deepseek (since 9627ebab8), maxTokensField=max_tokens (useMaxTokens),
 	// supportsReasoningEffort=false, supportsStrictMode=false (every provider's
 	// detected default since 890f92088),
 	// supportsLongCacheRetention=false.
-	if c.ThinkingFormat != "ant-ling" {
+	if c.ThinkingFormat != "deepseek" {
 		t.Fatalf("ant-ling thinkingFormat = %q", c.ThinkingFormat)
 	}
 	if c.MaxTokensField != "max_tokens" {
@@ -408,13 +408,15 @@ func TestDiffDetectAntLing(t *testing.T) {
 	if c.SupportsLongCacheRetention {
 		t.Fatalf("ant-ling supportsLongCacheRetention should be false")
 	}
-	// Request shape: ant-ling sends reasoning:{effort} from thinkingLevelMap, max_tokens.
+	// Request shape: thinking:{type}, no reasoning effort, max_tokens.
 	mt := 500
 	body := mustBuildOpenAIParams(t, model, reqWithTool(),
 		&OpenAIOptions{ReasoningEffort: "high", StreamOptions: ai.StreamOptions{MaxTokens: &mt}})
-	r, ok := body["reasoning"].(map[string]any)
-	if !ok || r["effort"] != "high" {
-		t.Fatalf("ant-ling reasoning = %v, want {effort:high}", body["reasoning"])
+	if th, _ := json.Marshal(body["thinking"]); string(th) != `{"type":"enabled"}` {
+		t.Fatalf("ant-ling thinking = %s, want enabled", th)
+	}
+	if has(body, "reasoning") || has(body, "reasoning_effort") {
+		t.Fatalf("ant-ling must send no effort, got %v / %v", body["reasoning"], body["reasoning_effort"])
 	}
 	if v, _ := body["max_tokens"].(int); v != 500 {
 		t.Fatalf("ant-ling max_tokens = %v, want 500", body["max_tokens"])
@@ -790,7 +792,7 @@ func TestDiffQwenReasoningEffort(t *testing.T) {
 // TestQwenTokenPlanReasoningEffortLive drives the catalog-resolved Qwen Token
 // Plan models end-to-end, mirroring pi's qwen-token-plan-models.test.ts.
 //
-// The expectations below come from the regenerated 0.84.1 catalog, where
+// The expectations below come from the 1.10.0 catalog, where
 // 4c1a0b92's generator hunk ships. Three distinct shapes matter:
 //
 //   - glm-5*: supportsReasoningEffort with the high/max map, so "high" maps to
@@ -803,7 +805,7 @@ func TestDiffQwenReasoningEffort(t *testing.T) {
 //     which did not exist in the 0.83.0 catalog; the shape is unchanged
 //     (`{"minimal":null,"low":"low","medium":"medium","high":null,
 //     "xhigh":"xhigh","max":null}`), only the id it hangs on.
-//   - deepseek-v3.2 / kimi-k2.5: supportsReasoningEffort:false, so no
+//   - kimi-k2.6 / kimi-k2.7-code: supportsReasoningEffort:false, so no
 //     reasoning_effort is emitted at all — these are exactly the models
 //     4c1a0b92 was written to exclude. enable_thinking is still set, because
 //     pi assigns it before the supportsReasoningEffort guard.
@@ -813,12 +815,12 @@ func TestQwenTokenPlanReasoningEffortLive(t *testing.T) {
 		wantEffort    string // "" means reasoning_effort must be absent
 		wantSupported bool
 	}{
-		{"glm-5", "high", true},
 		{"glm-5.1", "high", true},
 		{"glm-5.2", "high", true},
 		{"qwen3.8-max", "high", true},
-		{"deepseek-v3.2", "", false},
-		{"kimi-k2.5", "", false},
+		{"deepseek-v4-pro", "high", true},
+		{"kimi-k2.6", "", false},
+		{"kimi-k2.7-code", "", false},
 	}
 	for _, provider := range []string{"qwen-token-plan", "qwen-token-plan-cn"} {
 		for _, tt := range cases {

@@ -1136,30 +1136,21 @@ func TestOpenAIOpenRouterRoutingEmptyObjectSent(t *testing.T) {
 	}
 }
 
-func TestOpenAIAntLingFallThrough(t *testing.T) {
-	// pi's ant-ling else-if only matches when an effort was requested; without
-	// one the chain falls through to the generic reasoning_effort branches.
+// The deprecated explicit "ant-ling" format still reads, as "deepseek" (pi
+// 1e7bc7213).
+func TestOpenAIAntLingFormatReadsAsDeepSeek(t *testing.T) {
 	model := openAIModel(func(m *ai.Model) {
-		m.ID = "ling-1t"
-		m.Provider = "ant-ling"
-		m.BaseURL = "https://api.ant-ling.com/v1"
 		m.Reasoning = true
-		m.ThinkingLevelMap = ai.ThinkingLevelMap{"off": strPtr("minimal")}
-		m.Compat = json.RawMessage(`{"supportsReasoningEffort":true}`)
+		m.Compat = json.RawMessage(`{"thinkingFormat":"ant-ling","supportsReasoningEffort":false}`)
 	})
-	body := mustBuildOpenAIParams(t, model, baseReq(), &OpenAIOptions{})
-	if body["reasoning_effort"] != "minimal" {
-		t.Fatalf("ant-ling without effort must reach the generic off branch, got %v", body["reasoning_effort"])
-	}
-	if has(body, "reasoning") {
-		t.Fatalf("ant-ling without effort must not send reasoning, got %v", body["reasoning"])
-	}
-	// With an effort but no thinkingLevelMap entry, the ant-ling branch is
-	// taken and sends nothing (typeof effort !== "string").
-	model.ThinkingLevelMap = nil
-	body2 := mustBuildOpenAIParams(t, model, baseReq(), &OpenAIOptions{ReasoningEffort: "high"})
-	if has(body2, "reasoning") || has(body2, "reasoning_effort") {
-		t.Fatalf("ant-ling with unmapped effort must send nothing, got %v / %v", body2["reasoning"], body2["reasoning_effort"])
+	for effort, want := range map[string]string{"high": `{"type":"enabled"}`, "": `{"type":"disabled"}`} {
+		body := mustBuildOpenAIParams(t, model, baseReq(), &OpenAIOptions{ReasoningEffort: effort})
+		if got, _ := json.Marshal(body["thinking"]); string(got) != want {
+			t.Fatalf("effort %q: thinking = %s, want %s", effort, got, want)
+		}
+		if has(body, "reasoning") || has(body, "reasoning_effort") {
+			t.Fatalf("effort %q: unexpected effort in %v", effort, body)
+		}
 	}
 }
 
@@ -2024,7 +2015,10 @@ func TestOpenAICompletionsProviderStreamEventsIncludeOpenRouterMetadata(t *testi
 		}
 		got = append(got, text)
 	}
-	if want := []string{firstChunk, finalChunk}; !slices.Equal(got, want) {
+	// The openai SDK gives a choice without a finish_reason a null one
+	// (normalizeChatCompletionChunk).
+	normalizedFirst := strings.Replace(firstChunk, `"hello"}}]}`, `"hello"},"finish_reason":null}]}`, 1)
+	if want := []string{normalizedFirst, finalChunk}; !slices.Equal(got, want) {
 		t.Fatalf("events:\n got %q\nwant %q", got, want)
 	}
 }

@@ -18,6 +18,9 @@
 // headers), the type of every pushed event and the final stopReason and
 // errorMessage. A row may make onResponse throw ("response veto"), after
 // aborting the request when abortFirst is set.
+//
+// Re-captured at bd6ea5c9 on 2026-12-23: error responses are reported
+// (8a57d42a5), and the two rows named so.
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -61,11 +64,11 @@ const cases: Case[] = [
 	{ name: "okResponseIsReported", response: ok },
 	// The SDK throws on a non-2xx status before pi can call onResponse.
 	{
-		name: "clientErrorIsNotReported",
+		name: "clientErrorIsReported",
 		response: response("400 Bad Request", ["Content-Type: application/json", "Request-Id: req_2"], errorBody),
 	},
 	{
-		name: "serverErrorIsNotReported",
+		name: "serverErrorIsReported",
 		response: response("500 Internal Server Error", ["Content-Type: application/json"], errorBody),
 	},
 	// pi awaits onResponse before pushing start: a throw fails the stream with
