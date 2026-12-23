@@ -193,7 +193,7 @@ func TestReadLocalStreamStopsAtSizeWhenOpened(t *testing.T) {
 	if err := os.WriteFile(path, []byte("head\nx"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ops := DefaultReadOperations()
+	ops := resolveReadOperations(nil)
 	open := ops.CreateReadStream
 	ops.CreateReadStream = func(ctx context.Context, p string) (io.ReadCloser, error) {
 		stream, err := open(ctx, p)
@@ -383,5 +383,22 @@ func TestEditChecksAccessFirst(t *testing.T) {
 	}).Execute(context.Background(), "1", map[string]any{"path": "f", "edits": []any{map[string]any{"oldText": "a", "newText": "b"}}}, nil)
 	if err == nil || err.Error() != "Could not edit file: f. Error code: EACCES." {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// A host that replaces only ReadFile in the defaults controls text reads too.
+func TestReplacedDefaultReadFileIsUsed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("local"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ops := DefaultReadOperations()
+	ops.ReadFile = func(context.Context, string) ([]byte, error) { return []byte("replaced"), nil }
+	res, err := CreateReadTool(dir, &ops).Execute(context.Background(), "1", map[string]any{"path": "f.txt"}, nil)
+	if err != nil || textOfResult(res) != "replaced" {
+		t.Fatalf("read %q, %v", textOfResult(res), err)
+	}
+	if resolveReadOperations(nil).CreateReadStream == nil {
+		t.Error("the local read tool does not stream")
 	}
 }

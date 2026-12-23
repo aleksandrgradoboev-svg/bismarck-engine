@@ -170,7 +170,7 @@ Files: `packages/agent/src/agent-loop.ts`, `core/tools/{edit,edit-diff,read}.ts`
 | `4438c58b` | every tool call of an aborted batch gets a result | `agent/loop.go` | ported: the loops no longer stop early, and `prepareToolCall` answers "Operation aborted" before the tool lookup and the hooks. The check after `BeforeToolCall` stays also without a hook: here a cancel can land at any moment |
 | `d448c51e` | `edit` keeps the line endings of lines it does not touch | `internal/editmatch`, `coding/tools.go` | ported (`ApplyReplacementsToOriginal`). The durable `edit` keeps the old behavior, as pi's does |
 | `d448c51e`, second half | the diff is computed before the write, and only around the changes | — | n/a: `coding`'s `edit` returns no diff (UPSTREAM.md, row 13); pi's durable `edit` did not change |
-| `3a7bb6f4` | `read` streams the file and keeps only the lines it shows | `coding/readlines.go` | ported as the optional `ReadOperations.CreateReadStream`. `EnvReadOperations` has none: an `ExecutionEnv` opens no byte stream |
+| `3a7bb6f4` | `read` streams the file and keeps only the lines it shows | `coding/readlines.go` | ported as the optional `ReadOperations.CreateReadStream`. `EnvReadOperations` has none: an `ExecutionEnv` opens no byte stream. Nor has the exported `DefaultReadOperations`, so a host that replaces only its `ReadFile` still controls every read |
 | `ef9361ab` | an aborted signal destroys an unwatched file stream | — | n/a: a Node stream's unhandled `error` event |
 
 Differences from pi found on the way and fixed:

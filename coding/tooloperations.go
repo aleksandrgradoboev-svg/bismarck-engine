@@ -295,7 +295,10 @@ type LsOperations struct {
 
 // --- local defaults (pi's default*Operations) ---
 
-// DefaultReadOperations reads from the local filesystem.
+// DefaultReadOperations reads from the local filesystem. CreateReadStream is
+// left out: a host that replaces only ReadFile in the result would otherwise
+// still read text from the local disk. The read tool built with nil operations
+// has it.
 func DefaultReadOperations() ReadOperations {
 	return ReadOperations{
 		ReadFile: func(_ context.Context, p string) ([]byte, error) { return localReadFile(p) },
@@ -303,7 +306,6 @@ func DefaultReadOperations() ReadOperations {
 		DetectImageMimeType: func(_ context.Context, p string) string {
 			return DetectSupportedImageMimeTypeFromFile(p)
 		},
-		CreateReadStream: func(_ context.Context, p string) (io.ReadCloser, error) { return openLocalReadStream(p) },
 	}
 }
 
@@ -374,7 +376,9 @@ func DefaultLsOperations() LsOperations {
 
 func resolveReadOperations(ops *ReadOperations) ReadOperations {
 	if ops == nil {
-		return DefaultReadOperations()
+		local := DefaultReadOperations()
+		local.CreateReadStream = func(_ context.Context, p string) (io.ReadCloser, error) { return openLocalReadStream(p) }
+		return local
 	}
 	return *ops
 }
