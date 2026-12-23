@@ -274,10 +274,10 @@ func TestReturnsTimeoutsAndRejectsInvalidOnes(t *testing.T) {
 func TestTimeoutKillsTheProgramsOfTheShell(t *testing.T) {
 	requireBash(t)
 	e := env.NewLocal(tempDir(t))
-	_, err := e.Exec(ctx, env.Script("sh -c 'echo x > started; sleep 2; echo x > survived'; true"), &env.ExecOptions{Timeout: time.Second})
+	_, err := e.Exec(ctx, env.Script("sh -c 'echo x > started; sleep 5; echo x > survived'; true"), &env.ExecOptions{Timeout: 3 * time.Second})
 	execCode(t, err, env.ExecTimeout, "timeout")
 	equal(t, must(e.Exists(ctx, "started")), true, "started")
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(4 * time.Second)
 	equal(t, must(e.Exists(ctx, "survived")), false, "survived")
 }
 

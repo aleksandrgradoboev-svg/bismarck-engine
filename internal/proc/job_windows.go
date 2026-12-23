@@ -34,7 +34,9 @@ func Start(cmd *exec.Cmd) error {
 
 // newJob puts the process into a job of its own. The job has no limits: closing
 // the handle leaves its processes running, as a background process outlives a
-// command that ended.
+// command that ended. It does not allow breaking away either: Git Bash starts
+// every program outside a job that does. So a program that asks for it itself
+// (CREATE_BREAKAWAY_FROM_JOB) is refused, as in any other job.
 func newJob(pid uint32) (windows.Handle, error) {
 	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, pid)
 	if err != nil {

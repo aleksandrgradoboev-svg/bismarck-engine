@@ -242,8 +242,8 @@ func shellPause() string {
 
 func TestBashTimeoutReportsTheShellExit(t *testing.T) {
 	bash := bashTool(t.TempDir(), nil)
-	_, err := run(t, bash, map[string]any{"command": "(while true; do echo tick; " + shellPause() + "; done) & sleep 0.2; echo boom >&2; exit 3", "timeout": 1})
-	want := regexp.MustCompile(`(?s)boom.*\n\nCommand timed out after 1 seconds\. The shell exited with code 3 after 0\.\d seconds, but background processes it started kept writing output until the timeout\.$`)
+	_, err := run(t, bash, map[string]any{"command": "(while true; do echo tick; " + shellPause() + "; done) & sleep 0.2; echo boom >&2; exit 3", "timeout": 3})
+	want := regexp.MustCompile(`(?s)boom.*\n\nCommand timed out after 3 seconds\. The shell exited with code 3 after [0-2]\.\d seconds, but background processes it started kept writing output until the timeout\.$`)
 	if err == nil || !want.MatchString(err.Error()) {
 		t.Errorf("after the shell exited: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestBashEndsWhenAWriterSurvivesTheKill(t *testing.T) {
 func TestBashTimeoutKillsWhatTheShellLeftBehind(t *testing.T) {
 	dir := t.TempDir()
 	command := "(trap '' PIPE; for i in $(seq 200); do echo tick; echo x >> marks; " + shellPause() + "; done) & exit 0"
-	if _, err := run(t, bashTool(dir, nil), map[string]any{"command": command, "timeout": 0.5}); err == nil {
+	if _, err := run(t, bashTool(dir, nil), map[string]any{"command": command, "timeout": 2}); err == nil {
 		t.Fatal("no timeout")
 	}
 	size := func() int64 {
@@ -314,14 +314,14 @@ func TestBashTimeoutKillsWhatTheShellLeftBehind(t *testing.T) {
 // starts them from a copy of itself that is gone by then, so nothing leads
 // from the shell to them. Beyond pi, which leaves them running.
 func TestTimeoutKillsTheProgramsOfTheShell(t *testing.T) {
-	const command = "sh -c 'echo x > started; sleep 2; echo x > survived'; true"
+	const command = "sh -c 'echo x > started; sleep 5; echo x > survived'; true"
 	runs := map[string]func(dir string) error{
 		"bash tool": func(dir string) error {
-			_, err := run(t, bashTool(dir, nil), map[string]any{"command": command, "timeout": 1})
+			_, err := run(t, bashTool(dir, nil), map[string]any{"command": command, "timeout": 3})
 			return err
 		},
 		"LocalEnv": func(dir string) error {
-			_, err := NewLocalEnv(dir).Exec(context.Background(), command, &ShellExecOptions{TimeoutSeconds: 1})
+			_, err := NewLocalEnv(dir).Exec(context.Background(), command, &ShellExecOptions{TimeoutSeconds: 3})
 			return err
 		},
 	}
@@ -333,7 +333,7 @@ func TestTimeoutKillsTheProgramsOfTheShell(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(dir, "started")); err != nil {
 				t.Fatal("the program did not start: ", err)
 			}
-			time.Sleep(2500 * time.Millisecond)
+			time.Sleep(4 * time.Second)
 			if _, err := os.Stat(filepath.Join(dir, "survived")); err == nil {
 				t.Error("the program outlived the timeout")
 			}

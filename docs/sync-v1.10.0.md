@@ -269,6 +269,8 @@ Differences from pi found on the way:
   of itself that exits, so `taskkill /T` finds no way to them. With the command in `PI_BASH_COMMAND`
   that includes a command that is a single program. A command now runs in a job object, which is
   ended with it; what a command that ended leaves in the background keeps running, as before.
+  A program that asks to leave the job (`CREATE_BREAKAWAY_FROM_JOB`) is refused: a job that allows it
+  loses the programs of Git Bash, which then leave it too (measured).
 - An environment replaced by an empty one was the host's whole environment, since `exec` takes nil
   for "inherit" (`LocalEnv` and durable's `Local`).
 - The size in "Showing last 50.0KB of line 2 (line is …)" is that line's; pi gives 0B when the output
