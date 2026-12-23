@@ -453,6 +453,7 @@ type Session struct {
 	// systemPromptOptions are the normalized prompt inputs a prompt declares
 	// (pi AgentSession._baseSystemPromptOptions). The tool loadout rebuilds
 	// their tool half (toolregistry.go); read them through promptOptions.
+	// Their Model stays nil: every reader sets it from the agent's live model.
 	// Guarded by toolsMu, with tools.
 	systemPromptOptions BuildSystemPromptOptions
 	// tools is the tool registry and the active loadout.
@@ -1024,6 +1025,7 @@ func (s *Session) prepareNextTurn(turn agent.AgentTurnContext) *agent.AgentLoopT
 	s.toolsMu.RLock()
 	st := s.Agent.State()
 	options := s.systemPromptOptions
+	options.Model = promptModel(st.Model)
 	s.toolsMu.RUnlock()
 	next := agent.AgentContext{Messages: turn.Context.Messages, Tools: slices.Clone(st.Tools)}
 	thinkingLevel := st.ThinkingLevel

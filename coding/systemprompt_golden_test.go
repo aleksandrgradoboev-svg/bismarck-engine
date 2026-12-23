@@ -14,11 +14,10 @@ import (
 // The system prompt goldens are pi's: testdata/systemprompt/capture.mts feeds
 // the Go port's inputs (ToolSnippets, the default tools' PromptGuidelines, and
 // fixture paths) to upstream buildSystemPrompt, buildSystemPromptSections,
-// buildSystemPromptState and diffSystemPromptSections at e4c75a732 under node
-// and records what they return. npm 0.85.1 predates the sectioned prompt, so
-// these are src captures: re-verify them against the first build that ships it.
+// buildSystemPromptState and diffSystemPromptSections at bd6ea5c9 under node
+// and records what they return.
 
-const systemPromptCaptureFile = "testdata/systemprompt/systemprompt-4259686d9.json"
+const systemPromptCaptureFile = "testdata/systemprompt/systemprompt-bd6ea5c9.json"
 
 // sectionPairs is a JS object written as [name, value] pairs, so its key order
 // survives JSON.
@@ -60,8 +59,13 @@ type promptCaptureInput struct {
 	PromptGuidelines   []string            `json:"promptGuidelines"`
 	AppendSystemPrompt string              `json:"appendSystemPrompt"`
 	Sections           sectionPairs        `json:"sections"`
-	Cwd                string              `json:"cwd"`
-	ContextFiles       []struct {
+	Model              *struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Provider string `json:"provider"`
+	} `json:"model"`
+	Cwd          string `json:"cwd"`
+	ContextFiles []struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	} `json:"contextFiles"`
@@ -91,6 +95,9 @@ func (in promptCaptureInput) options() BuildSystemPromptOptions {
 	}
 	if in.Sections != nil {
 		opts.Sections = ai.SystemSections(in.Sections)
+	}
+	if in.Model != nil {
+		opts.Model = &SystemPromptModel{ID: in.Model.ID, Name: in.Model.Name, Provider: in.Model.Provider}
 	}
 	for _, file := range in.ContextFiles {
 		opts.ContextFiles = append(opts.ContextFiles, ContextFile{Path: file.Path, Content: file.Content})
@@ -342,7 +349,7 @@ func TestBuildSystemPromptUpstreamCases(t *testing.T) {
 	t.Run("keeps the default and custom prompt prefixes exact", func(t *testing.T) {
 		defaultPrompt := mustBuildSystemPrompt(t, BuildSystemPromptOptions{Cwd: "/tmp", SelectedTools: []string{}})
 		customPrompt := mustBuildSystemPrompt(t, BuildSystemPromptOptions{CustomPrompt: "You are Exact.", Cwd: "/tmp", SelectedTools: []string{}})
-		if !strings.HasPrefix(defaultPrompt, "You are an expert coding assistant operating inside pi") {
+		if !strings.HasPrefix(defaultPrompt, "You are a coding assistant running inside pi, a coding agent harness.") {
 			t.Fatalf("default prefix:\n%s", defaultPrompt)
 		}
 		if !strings.HasPrefix(customPrompt, "You are Exact.\n\n<cwd>") {
@@ -531,6 +538,7 @@ func TestNormalizeBuildSystemPromptOptionsCopies(t *testing.T) {
 		Sections:         sectionsOf("a", "1"),
 		ContextFiles:     []ContextFile{{Path: "/a", Content: "c"}},
 		Skills:           []Skill{{Name: "s"}},
+		Model:            &SystemPromptModel{ID: "m"},
 		Cwd:              "/proj",
 	}
 	out := NormalizeBuildSystemPromptOptions(in)
@@ -543,8 +551,10 @@ func TestNormalizeBuildSystemPromptOptionsCopies(t *testing.T) {
 	*in.Sections[0].Value = "changed"
 	in.ContextFiles[0].Content = "changed"
 	in.Skills[0].Name = "changed"
+	in.Model.ID = "changed"
 	if out.ToolSnippets["read"] != "r" || out.ToolGuidelines["read"][0] != "g" || out.PromptGuidelines[0] != "p" ||
-		*out.Sections[0].Value != "1" || out.ContextFiles[0].Content != "c" || out.Skills[0].Name != "s" {
+		*out.Sections[0].Value != "1" || out.ContextFiles[0].Content != "c" || out.Skills[0].Name != "s" ||
+		out.Model.ID != "m" {
 		t.Fatalf("normalized options alias the input: %+v", out)
 	}
 
