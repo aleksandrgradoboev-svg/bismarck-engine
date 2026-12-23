@@ -225,7 +225,10 @@ Differences from pi found on the way and fixed:
 - `grep` took a glob after the ignore files; in ripgrep a glob that includes a file overrides them,
   and an ignore file stops at a nested repository.
 - `grep` reads UTF-16 files that start with a byte-order mark.
-- `\` in a grep glob escapes on Windows too, and `[]]` is a class.
+- `[]]` in a glob is a class. In a grep glob `\` escapes, except on Windows, where it separates names,
+  as in `find`; rg escapes there too, so `src\*.ts` finds nothing in pi.
+- A search through a link follows the ignore rules above the folder it names, as fd and rg do.
+- A session directory is listed, found and continued by the spelling that created it (`/c/…`, `~`, URL).
 
 Kept apart from pi: `?` and classes in a glob match one character, where fd and ripgrep match one
 byte, so `?.md` finds `я.md`; `find` sorts its results; `.git` is never searched.

@@ -878,12 +878,17 @@ func readSessionHeaderForDiscovery(path string) *sessionFileHeader {
 // its matches are filtered to cwd — the prologue pi's SessionManager.list and
 // findById share. sessionDir "" means the default per-cwd directory. An
 // explicit directory that is not the default holds sessions from many working
-// directories, so matches are filtered to those whose header cwd is cwd.
+// directories, so matches are filtered to those whose header cwd is cwd. It is
+// read as StartSessionIn reads it; a malformed URL stays as given and names no
+// directory.
 func sessionListingDir(cwd, sessionDir string) (dir string, filterCwd bool, resolvedCwd string) {
 	resolvedCwd, _ = filepath.Abs(cwd)
 	defaultDir := DefaultSessionDir(cwd)
 	if sessionDir == "" {
 		return defaultDir, false, resolvedCwd
+	}
+	if normalized, err := normalizePath(sessionDir); err == nil {
+		sessionDir = normalized
 	}
 	return sessionDir, sessionDir != defaultDir, resolvedCwd
 }

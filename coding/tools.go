@@ -1747,7 +1747,7 @@ func findLocal(ctx context.Context, root, pattern string, limit int) ([]string, 
 		if rel == "." {
 			return nil
 		}
-		if ig.ignored(p, rel, d.IsDir()) {
+		if ig.ignored(rel, d.IsDir()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}

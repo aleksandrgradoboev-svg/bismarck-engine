@@ -38,9 +38,19 @@ func of(path string) (string, error) {
 		}
 		buf = make([]uint16, n+1)
 	}
-	final := windows.UTF16ToString(buf)
-	if share, ok := strings.CutPrefix(final, `\\?\UNC\`); ok {
-		return `\\` + share, nil
+	if final, ok := ordinary(windows.UTF16ToString(buf)); ok {
+		return final, nil
 	}
-	return strings.TrimPrefix(final, `\\?\`), nil
+	return filepath.EvalSymlinks(path)
+}
+
+// ordinary is a path of the \\?\ namespace as programs write it. One without a
+// drive or a share has no such form: a folder mounted into a container is
+// \\?\ContainerMappedDirectories\....
+func ordinary(final string) (string, bool) {
+	if share, ok := strings.CutPrefix(final, `\\?\UNC\`); ok {
+		return `\\` + share, true
+	}
+	final = strings.TrimPrefix(final, `\\?\`)
+	return final, len(final) > 2 && final[1] == ':'
 }

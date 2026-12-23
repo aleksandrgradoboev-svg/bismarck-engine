@@ -246,12 +246,14 @@ const (
 // without "/" matches the base name, one with "/" is anchored at the search
 // path, and a trailing "/" matches folders only. A leading "!" excludes what
 // the rest matches; without it, files that do not match are excluded. Globs
-// are case-sensitive, and "\\" escapes on every OS. An empty glob is silent.
+// are case-sensitive. An empty glob is silent. "\" is a separator on Windows,
+// as in the find tool, where rg itself takes it for an escape and 'src\*.ts'
+// finds nothing; elsewhere it escapes.
 func newRgGlob(glob string) func(rel string, isDir bool) globDecision {
 	if glob == "" {
 		return func(string, bool) globDecision { return globSilent }
 	}
-	pattern, negated := strings.CutPrefix(glob, "!")
+	pattern, negated := strings.CutPrefix(filepath.ToSlash(glob), "!")
 	pattern = leadingDotSlash.ReplaceAllString(pattern, "")
 	pattern, dirOnly := strings.CutSuffix(pattern, "/")
 	anchored := strings.Contains(pattern, "/")
@@ -322,7 +324,10 @@ type ignoreStack struct {
 	gitDir     map[string]bool            // abs dir → contains a .git entry (cached)
 }
 
+// newIgnoreStack reads the rules of the folder root names: through a link, they
+// are those of the repository the folder is in, as fd and rg have it.
 func newIgnoreStack(root string, requireGit bool, respectNestedRepos bool) *ignoreStack {
+	root = canonicalizePath(root)
 	s := &ignoreStack{root: root, loaded: map[string][]ignorePattern{}, gitDir: map[string]bool{}}
 	s.repoRoot = findRepoRoot(root)
 	s.useGitignore = !requireGit || s.repoRoot != ""
@@ -491,8 +496,8 @@ func ancestorDirs(rel string) []string {
 	return dirs
 }
 
-// ignored reports whether the path (abs absolute, rel root-relative) is ignored.
-func (s *ignoreStack) ignored(abs, rel string, isDir bool) bool {
+// ignored reports whether the root-relative path rel is ignored.
+func (s *ignoreStack) ignored(rel string, isDir bool) bool {
 	rel = filepath.ToSlash(rel)
 	// .git itself is always skipped.
 	if filepath.Base(rel) == ".git" {
@@ -503,6 +508,7 @@ func (s *ignoreStack) ignored(abs, rel string, isDir bool) bool {
 	}
 
 	result := false
+	abs := filepath.Join(s.root, filepath.FromSlash(rel))
 	for _, src := range s.static {
 		// Repo-specific outer sources stop at a nested-repo boundary; global
 		// excludes (boundaryExempt) carry across, as git honors them everywhere.

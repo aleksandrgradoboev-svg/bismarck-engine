@@ -184,6 +184,9 @@ func TestRgGlobDecisions(t *testing.T) {
 		{"[a-]", "-", false, globIncludes},
 		{"[a-]", "b", false, globExcludes},
 	} {
+		if runtime.GOOS == "windows" && strings.Contains(c.glob, `\`) {
+			continue // a separator there: TestGrepGlobWithBackslashes
+		}
 		if got := newRgGlob(c.glob)(c.rel, c.isDir); got != c.want {
 			t.Errorf("rg glob %q on %q (folder: %v) = %v, want %v", c.glob, c.rel, c.isDir, got, c.want)
 		}

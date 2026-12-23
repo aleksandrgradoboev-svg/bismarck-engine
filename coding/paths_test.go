@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -636,6 +637,55 @@ func TestSearchesInsideALinkedFolder(t *testing.T) {
 		// A glob that names an ignored file finds it (rg --glob).
 		if got := mustRun(t, grepTool(dir), map[string]any{"path": path, "pattern": "needle", "glob": "/ignored.ts"}); got != "ignored.ts:1: needle" {
 			t.Errorf("grep an ignored file in %s: %q", path, got)
+		}
+	}
+}
+
+// The rules above the folder a link names apply in it, not those above the
+// link.
+func TestSearchThroughALinkKeepsTheRepositorysRules(t *testing.T) {
+	dir := folder(t, map[string]string{
+		"repo/.git/HEAD": "", "repo/.gitignore": "node_modules\n/app/out.ts\n",
+		"repo/app/a.ts": "needle", "repo/app/out.ts": "needle", "repo/app/node_modules/b.ts": "needle",
+		"other/.git/HEAD": "", "other/.gitignore": "a.ts\n",
+	})
+	linkFolder(t, filepath.Join(dir, "repo", "app"), filepath.Join(dir, "other", "link"))
+	for _, path := range []string{"repo/app", "other/link"} {
+		if got := mustRun(t, findTool(dir), map[string]any{"path": path, "pattern": "*.ts"}); got != "a.ts" {
+			t.Errorf("find in %s: %q", path, got)
+		}
+		if got := mustRun(t, grepTool(dir), map[string]any{"path": path, "pattern": "needle"}); got != "a.ts:1: needle" {
+			t.Errorf("grep in %s: %q", path, got)
+		}
+	}
+}
+
+// A backslash separates names on Windows and escapes elsewhere.
+func TestGrepGlobWithBackslashes(t *testing.T) {
+	files := map[string]string{"src/a.ts": "needle", "b.ts": "needle"}
+	want := "src/a.ts:1: needle"
+	if runtime.GOOS != "windows" {
+		files["src*.ts"] = "needle"
+		want = "src*.ts:1: needle"
+	}
+	dir := folder(t, files)
+	if got := mustRun(t, grepTool(dir), map[string]any{"pattern": "needle", "glob": `src\*.ts`}); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if runtime.GOOS == "windows" {
+		if got := mustRun(t, grepTool(dir), map[string]any{"pattern": "needle", "glob": `!.\src\*.ts`}); got != "b.ts:1: needle" {
+			t.Errorf("negated: %q", got)
+		}
+	}
+}
+
+func TestGrepReadsIrregularFiles(t *testing.T) {
+	for mode, want := range map[fs.FileMode]bool{
+		0o644: true, fs.ModeIrregular | 0o644: true, fs.ModeSymlink: false, fs.ModeNamedPipe: false,
+		fs.ModeSocket: false, fs.ModeDevice: false, fs.ModeDevice | fs.ModeCharDevice: false, fs.ModeDir: false,
+	} {
+		if got := searchable(mode); got != want {
+			t.Errorf("searchable(%v) = %v", mode, got)
 		}
 	}
 }

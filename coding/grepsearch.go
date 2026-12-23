@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -143,6 +144,14 @@ func decodeBOM(data []byte) []byte {
 	return []byte(string(utf16.Decode(units)))
 }
 
+// searchable says whether the walk reads an entry of this type. rg follows no
+// links, and a pipe would block the read. An irregular file is read: on
+// Windows that is any file with a reparse point Go does not know, such as one
+// of a container image layer (a junction is one too, and its read fails).
+func searchable(mode fs.FileMode) bool {
+	return mode.Type()&^fs.ModeIrregular == 0
+}
+
 // dir searches the files under root that glob ("" for all) and the ignore
 // files let through.
 func (s *grepSearch) dir(ctx context.Context, root, glob string) error {
@@ -165,14 +174,13 @@ func (s *grepSearch) dir(ctx context.Context, root, glob string) error {
 			return nil
 		}
 		decision := filter(rel, d.IsDir())
-		if decision == globExcludes || (decision == globSilent && ig.ignored(p, rel, d.IsDir())) || d.Name() == ".git" {
+		if decision == globExcludes || (decision == globSilent && ig.ignored(rel, d.IsDir())) || d.Name() == ".git" {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		// rg follows no links, and a pipe would block the read.
-		if !d.Type().IsRegular() {
+		if !searchable(d.Type()) {
 			return nil
 		}
 		// Model-facing paths use forward slashes on every OS, as the find tool
