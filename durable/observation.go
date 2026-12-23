@@ -240,8 +240,14 @@ func (a *sourceAttachment) drain() {
 		return
 	}
 	a.delivering = true
+	// Delivery ends under the lock that found no frame: a publish in between
+	// would leave its frame to a delivery that is over. Only a panic gets here
+	// without the lock.
+	locked := true
 	defer func() {
-		a.mu.Lock()
+		if !locked {
+			a.mu.Lock()
+		}
 		a.delivering = false
 		a.mu.Unlock()
 	}()
@@ -249,11 +255,12 @@ func (a *sourceAttachment) drain() {
 		frame := a.frames[0]
 		a.frames = a.frames[1:]
 		listener := a.listener
+		locked = false
 		a.mu.Unlock()
 		listener(frame)
 		a.mu.Lock()
+		locked = true
 	}
-	a.mu.Unlock()
 }
 
 // Watch end reasons.

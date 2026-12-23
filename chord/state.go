@@ -328,8 +328,14 @@ func (p *statePublisher[T]) publish(value T, ctx context.Context) {
 		return
 	}
 	p.delivering = true
+	// Delivery ends under the lock that found the queue empty: a publish in
+	// between would leave its value to a delivery that is over. Only a panic
+	// gets here without the lock.
+	locked := true
 	defer func() {
-		p.mu.Lock()
+		if !locked {
+			p.mu.Lock()
+		}
 		p.delivering = false
 		p.mu.Unlock()
 	}()
@@ -337,6 +343,7 @@ func (p *statePublisher[T]) publish(value T, ctx context.Context) {
 		pub := p.publications[0]
 		p.publications = p.publications[1:]
 		subs := append([]*subscription[T](nil), p.subs...)
+		locked = false
 		p.mu.Unlock()
 		delivery := ReplicatedStateDelivery{Kind: DeliveryUpdate, Sequence: pub.sequence}
 		for _, sub := range subs {
@@ -347,8 +354,8 @@ func (p *statePublisher[T]) publish(value T, ctx context.Context) {
 			sub.subscriber.drain()
 		}
 		p.mu.Lock()
+		locked = true
 	}
-	p.mu.Unlock()
 }
 
 var (
