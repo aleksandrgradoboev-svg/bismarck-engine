@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -68,17 +69,87 @@ func expandBraces(pattern string) []string {
 	return out
 }
 
-// segMatch matches a single path segment against a glob segment.
-// "[!x]" negated classes are translated to Go's "[^x]"; fold lowers both
-// sides (smart-case support).
+// segMatch matches a single path segment against a glob segment: *, ?, \x and
+// [classes], as globset and git read them on every OS (filepath.Match has no
+// escapes on Windows). A malformed class matches nothing.
 func segMatch(pat, seg string, fold bool) bool {
-	pat = strings.ReplaceAll(pat, "[!", "[^")
 	if fold {
 		pat = strings.ToLower(pat)
 		seg = strings.ToLower(seg)
 	}
-	ok, _ := filepath.Match(pat, seg)
-	return ok
+	return segMatchRunes([]rune(pat), []rune(seg))
+}
+
+func segMatchRunes(pat, seg []rune) bool {
+	// Where to resume after the last "*", which then takes one more rune.
+	starPat, starSeg := -1, 0
+	p, s := 0, 0
+	for s < len(seg) {
+		if p < len(pat) && pat[p] == '*' {
+			starPat, starSeg = p, s
+			p++
+			continue
+		}
+		if next, ok := matchOne(pat, p, seg[s]); ok {
+			p = next
+			s++
+			continue
+		}
+		if starPat < 0 {
+			return false
+		}
+		starSeg++
+		p, s = starPat+1, starSeg
+	}
+	for p < len(pat) && pat[p] == '*' {
+		p++
+	}
+	return p == len(pat)
+}
+
+// matchOne matches one rune against the element of pat at p, and returns where
+// the next element starts.
+func matchOne(pat []rune, p int, r rune) (next int, ok bool) {
+	if p >= len(pat) {
+		return p, false
+	}
+	switch pat[p] {
+	case '?':
+		return p + 1, true
+	case '\\':
+		if p+1 < len(pat) {
+			return p + 2, pat[p+1] == r
+		}
+		return p + 1, r == '\\'
+	case '[':
+		return matchClass(pat, p, r)
+	}
+	return p + 1, pat[p] == r
+}
+
+// matchClass matches r against the class at p. A "]" right after the opening
+// (or its negation) is a member.
+func matchClass(pat []rune, p int, r rune) (next int, ok bool) {
+	i := p + 1
+	negated := i < len(pat) && (pat[i] == '!' || pat[i] == '^')
+	if negated {
+		i++
+	}
+	found := false
+	for first := true; i < len(pat); first = false {
+		if pat[i] == ']' && !first {
+			return i + 1, found != negated
+		}
+		low := pat[i]
+		i++
+		high := low
+		if i+1 < len(pat) && pat[i] == '-' && pat[i+1] != ']' {
+			high = pat[i+1]
+			i += 2
+		}
+		found = found || (low <= r && r <= high)
+	}
+	return len(pat), false
 }
 
 // globMatchPath matches a "/"-segmented glob (supporting "**" crossing
@@ -133,41 +204,73 @@ func patternHasUpper(pattern string) bool {
 	return strings.ContainsFunc(pattern, unicode.IsUpper)
 }
 
-// matchFdGlob reports whether a candidate matches a glob pattern using fd
-// --glob semantics (find.ts:238-246):
-//   - a pattern without "/" matches against the basename;
-//   - a pattern with "/" puts fd in --full-path mode: it matches against the
-//     absolute candidate path, and fd prepends "**/" unless the pattern starts
-//     with "/", "**/", or is exactly "**";
-//   - on Windows fd sees native separators in the full path, so pi rewrites
-//     the pattern's "/" to the class [/\\] (pi d4eaf052b); this port instead
-//     normalizes the candidate with filepath.ToSlash — same accept set;
-//   - smart-case: an all-lowercase pattern matches case-insensitively;
+// leadingDotSlash is what neither fd nor rg ever matches: their paths hold no
+// "./", so pi drops it (upstream 6bf2ab9b, bbfc6c7c).
+var leadingDotSlash = regexp.MustCompile(`^(?:\./)+`)
+
+// newFdGlob is the find tool's matcher (find.ts) for an entry's path relative
+// to the search path, and its absolute path:
+//   - a pattern without "/" matches the base name, at any depth;
+//   - a relative one with "/" is anchored at the search path, like grep's glob
+//     (upstream 282b01c8): 'src/*.ts' finds src/a.ts and not pkg/src/b.ts,
+//     '**/src/*.ts' finds both;
+//   - an absolute one matches the absolute path;
+//   - smart case: an all-lowercase pattern matches case-insensitively;
 //   - {a,b} alternation and [!x] classes are supported (globset).
-func matchFdGlob(pattern, rel, abs string) bool {
-	pattern = filepath.ToSlash(pattern)
+//
+// On Windows "\" is a separator, in the pattern too; elsewhere it escapes.
+func newFdGlob(pattern string) func(rel, abs string) bool {
+	pattern = leadingDotSlash.ReplaceAllString(filepath.ToSlash(pattern), "")
 	fold := !patternHasUpper(pattern)
-	if !strings.Contains(pattern, "/") {
-		return globMatchPath(pattern, filepath.Base(filepath.ToSlash(rel)), fold)
+	switch {
+	case !strings.Contains(pattern, "/"):
+		return func(rel, _ string) bool { return globMatchPath(pattern, filepath.Base(rel), fold) }
+	case strings.HasPrefix(pattern, "/") || filepath.IsAbs(pattern):
+		return func(_, abs string) bool { return globMatchPath(pattern, filepath.ToSlash(abs), fold) }
 	}
-	effective := pattern
-	if !strings.HasPrefix(pattern, "/") && !strings.HasPrefix(pattern, "**/") && pattern != "**" {
-		effective = "**/" + pattern
-	}
-	return globMatchPath(effective, filepath.ToSlash(abs), fold)
+	return func(rel, _ string) bool { return globMatchPath(pattern, filepath.ToSlash(rel), fold) }
 }
 
-// matchRgGlob reports whether a root-relative path matches a glob using
-// ripgrep -g semantics: a pattern without "/" matches the basename; a pattern
-// containing "/" is anchored to the search root (rg does NOT prepend "**/").
-// rg -g globs are case-sensitive.
-func matchRgGlob(pattern, rel string) bool {
-	pattern = filepath.ToSlash(pattern)
-	rel = filepath.ToSlash(rel)
-	if !strings.Contains(pattern, "/") {
-		return globMatchPath(pattern, filepath.Base(rel), false)
+// globDecision is what rg's --glob says of an entry.
+type globDecision int
+
+const (
+	// globSilent leaves the entry to the ignore files.
+	globSilent globDecision = iota
+	// globIncludes overrides them.
+	globIncludes
+	globExcludes
+)
+
+// newRgGlob is ripgrep's --glob for paths relative to the search path. A glob
+// without "/" matches the base name, one with "/" is anchored at the search
+// path, and a trailing "/" matches folders only. A leading "!" excludes what
+// the rest matches; without it, files that do not match are excluded. Globs
+// are case-sensitive, and "\\" escapes on every OS. An empty glob is silent.
+func newRgGlob(glob string) func(rel string, isDir bool) globDecision {
+	if glob == "" {
+		return func(string, bool) globDecision { return globSilent }
 	}
-	return globMatchPath(strings.TrimPrefix(pattern, "/"), rel, false)
+	pattern, negated := strings.CutPrefix(glob, "!")
+	pattern = leadingDotSlash.ReplaceAllString(pattern, "")
+	pattern, dirOnly := strings.CutSuffix(pattern, "/")
+	anchored := strings.Contains(pattern, "/")
+	pattern = strings.TrimPrefix(pattern, "/")
+	return func(rel string, isDir bool) globDecision {
+		name := filepath.ToSlash(rel)
+		if !anchored {
+			name = filepath.Base(rel)
+		}
+		switch matched := (isDir || !dirOnly) && globMatchPath(pattern, name, false); {
+		case matched && negated:
+			return globExcludes
+		case matched:
+			return globIncludes
+		case negated || isDir:
+			return globSilent
+		}
+		return globExcludes
+	}
 }
 
 // ---------------------------------------------------------------------------

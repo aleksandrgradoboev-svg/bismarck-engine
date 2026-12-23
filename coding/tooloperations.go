@@ -528,9 +528,10 @@ func accessReadWritable(path string) error {
 }
 
 // pathExistsErr reports existence, distinguishing "absent" from a real failure.
+// It follows links, as Node's access does: a link to nothing names nothing.
 func pathExistsErr(path string) (bool, error) {
-	if _, err := os.Lstat(path); err != nil {
-		if os.IsNotExist(err) {
+	if _, err := os.Stat(path); err != nil {
+		if isAbsence(err) {
 			return false, nil
 		}
 		return false, err

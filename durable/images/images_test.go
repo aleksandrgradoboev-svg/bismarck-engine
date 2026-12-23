@@ -142,7 +142,7 @@ func TestImagesScaleAnImageDownToTheMaximumSizeAndSayHowToMapCoordinatesBack(t *
 	if d := decoded(t, block.Data); d.Width != 2000 || d.Height != 500 {
 		t.Fatalf("decoded %dx%d", d.Width, d.Height)
 	}
-	want := fmt.Sprintf("Read image file [%s]. Resized from 4000x1000 to 2000x500. Multiply coordinates by 2.00 to map them to the original.", block.MimeType)
+	want := fmt.Sprintf("Read image file wide.png [%s]. Resized from 4000x1000 to 2000x500. Multiply coordinates by 2.00 to map them to the original.", block.MimeType)
 	if got := messages(result); !reflect.DeepEqual(got, []string{want}) {
 		t.Fatalf("messages = %q", got)
 	}
@@ -154,7 +154,7 @@ func TestImagesReEncodeAPNGTooLargeForTheByteLimitAsJPEGAtItsSizeAndShrinkItWhen
 	if jpeg.MimeType != "image/jpeg" {
 		t.Fatalf("mime = %s", jpeg.MimeType)
 	}
-	if got := messages(result); !reflect.DeepEqual(got, []string{"Read image file [image/jpeg]. Converted from image/png to image/jpeg."}) {
+	if got := messages(result); !reflect.DeepEqual(got, []string{"Read image file big.png [image/jpeg]. Converted from image/png to image/jpeg."}) {
 		t.Fatalf("messages = %q", got)
 	}
 	if len(jpeg.Data) > tools.DefaultImageLimits.MaxBytes {
@@ -205,7 +205,7 @@ func TestImagesConvertAFormatProvidersDoNotTakeInlineToPNG(t *testing.T) {
 	if onlyImage(t, result).MimeType != "image/png" {
 		t.Fatalf("output = %#v", result.Output)
 	}
-	if got := messages(result); !reflect.DeepEqual(got, []string{"Read image file [image/png]. Converted from image/bmp to image/png."}) {
+	if got := messages(result); !reflect.DeepEqual(got, []string{"Read image file a.bmp [image/png]. Converted from image/bmp to image/png."}) {
 		t.Fatalf("messages = %q", got)
 	}
 }

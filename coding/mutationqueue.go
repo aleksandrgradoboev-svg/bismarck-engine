@@ -2,77 +2,128 @@ package coding
 
 import (
 	"errors"
-	"io/fs"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/realpath"
 )
 
-// fileMutationQueue serializes mutating operations that target the same file,
-// keyed by resolved (symlink-followed) path, while allowing operations on
-// different files to run in parallel. Port of pi's withFileMutationQueue —
-// implemented with refcounted per-path mutexes rather than a promise chain.
-// Entries are deleted once drained (file-mutation-queue.ts:57-59) so the map
-// does not grow without bound.
-type mutationLock struct {
-	mu   sync.Mutex
-	refs int
-}
-
+// mutationQueues holds the tail of the mutation chain of each file, keyed by
+// its real path: a channel closed when the last mutation to join the chain
+// has finished. An entry is deleted once drained. Port of pi's
+// file-mutation-queue.ts.
 var (
-	mutationMu    sync.Mutex
-	mutationLocks = map[string]*mutationLock{}
+	// registrationMu is held while a mutation finds its keys and joins their
+	// chains, so mutations join in the order they were requested.
+	registrationMu sync.Mutex
+	mutationMu     sync.Mutex
+	mutationQueues = map[string]chan struct{}{}
 )
 
 // isMissingPathError mirrors pi's isMissingPathError (ENOENT or ENOTDIR).
 func isMissingPathError(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+	return isAbsence(err) || errors.Is(err, syscall.ENOTDIR)
 }
 
+// mutationQueueKey is the real path, so two paths to one file share a queue,
+// or the absolute path of a file that does not exist yet. Any other error of
+// finding the real path is returned.
 func mutationQueueKey(path string) (string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
-	}
-	// Follow symlinks so two paths to the same file share a lock. Missing paths
-	// (file not created yet) fall back to the absolute path; any other realpath
-	// error propagates like pi's getMutationQueueKey.
-	real, err := filepath.EvalSymlinks(abs)
+	abs := absolutePath(path)
+	real, err := realpath.Of(abs)
 	if err == nil {
-		return real, nil
+		return pathComparisonKey(real), nil
 	}
 	if isMissingPathError(err) {
-		return abs, nil
+		return pathComparisonKey(abs), nil
 	}
 	return "", err
 }
 
-// withFileMutationQueue runs fn while holding the per-file lock for path.
+func absolutePath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	return abs
+}
+
+// pathComparisonKey folds case on Windows, where a.txt and A.txt are one
+// file; one that does not exist yet has no real path to tell (pi
+// getPathComparisonKey, upstream ef78485a).
+func pathComparisonKey(path string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(path)
+	}
+	return path
+}
+
+// withFileMutationQueue runs fn after every mutation of path requested before
+// it. Mutations of different files run in parallel.
 func withFileMutationQueue[T any](path string, fn func() (T, error)) (T, error) {
-	key, err := mutationQueueKey(path)
+	return withFileMutationQueues([]string{path}, fn)
+}
+
+// withFileMutationQueues runs fn after every mutation of any of paths
+// requested before it, for a tool that picks its file among a path's
+// spellings (readCandidates) inside fn (upstream 93529941). The first is the
+// path as written; the others are places the lookup may pick, and one that
+// does not resolve (a link loop, a name too long) is queued by its lexical
+// place, so it never fails the mutation. Mutations that share none of the
+// files run in parallel.
+func withFileMutationQueues[T any](paths []string, fn func() (T, error)) (T, error) {
+	previous, release, err := joinMutationQueues(paths)
 	if err != nil {
 		var zero T
 		return zero, err
 	}
-
-	mutationMu.Lock()
-	lock := mutationLocks[key]
-	if lock == nil {
-		lock = &mutationLock{}
-		mutationLocks[key] = lock
+	defer release()
+	for _, done := range previous {
+		<-done
 	}
-	lock.refs++
-	mutationMu.Unlock()
-
-	lock.mu.Lock()
-	defer func() {
-		lock.mu.Unlock()
-		mutationMu.Lock()
-		lock.refs--
-		if lock.refs == 0 {
-			delete(mutationLocks, key)
-		}
-		mutationMu.Unlock()
-	}()
 	return fn()
+}
+
+// joinMutationQueues puts one mutation at the end of the queue of each path.
+// It returns what to wait for, and the function that lets the next ones run.
+func joinMutationQueues(paths []string) (previous []chan struct{}, release func(), err error) {
+	registrationMu.Lock()
+	defer registrationMu.Unlock()
+	var keys []string
+	for i, path := range paths {
+		key, err := mutationQueueKey(path)
+		if err != nil {
+			if i == 0 {
+				return nil, nil, err
+			}
+			key = pathComparisonKey(absolutePath(path))
+		}
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+
+	done := make(chan struct{})
+	mutationMu.Lock()
+	defer mutationMu.Unlock()
+	for _, key := range keys {
+		if tail := mutationQueues[key]; tail != nil {
+			previous = append(previous, tail)
+		}
+		mutationQueues[key] = done
+	}
+	return previous, func() {
+		mutationMu.Lock()
+		defer mutationMu.Unlock()
+		for _, key := range keys {
+			if mutationQueues[key] == done {
+				delete(mutationQueues, key)
+			}
+		}
+		close(done)
+	}, nil
 }

@@ -190,3 +190,50 @@ errors. 34 mutants of the port; five showed a gap in the tests, now closed.
 
 Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `agent`, `coding` and
 `internal/editmatch` (WinLibs); the tests of the three built for linux and run under WSL.
+
+## 7. File tools: paths, find, grep, ls (2026-12-23)
+
+Files: `core/tools/{path-utils,file-mutation-queue,read,edit,write,ls,find,grep}.ts`,
+`utils/paths.ts`, `packages/durable/src/tools/{path-utils,read,edit,write}.ts`.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `d5d8eb72`, `93529941`, `8555976a`, `91b9b157`, `ef38d684` | a path is tried as written, then in the spellings a model gets wrong; only absence moves on to the next; messages name the spelling found; file URLs vary name by name | `internal/pathspell`, `coding/paths.go`, `durable/tools/paths.go` | ported |
+| `7d0211f5` | a leading `@` is part of the name | the same | ported |
+| `93529941` | an edit is queued on every place its path may name | `coding/mutationqueue.go` | ported (`withFileMutationQueues`) |
+| `ef78485a` | one file under two names: the queue, context files | `coding/mutationqueue.go`, `coding/resources.go` | ported; extension discovery is n/a |
+| `1be312b4` | paths compared without case on Windows | — | n/a: the sites are the extension loader, package and trust managers and the TUI. The worktree check compares real paths, cased as on disk |
+| `d1c51309`, `cce88ce4` | an image result names its file | `coding/tools.go`, `durable/tools/read.go` | ported |
+| `cce88ce4`, MCP half | an embedded image's URI before the image | — | not ported: reverted upstream by `502cda25` |
+| `4be4cb4f` | durable `read` names a model without image input in the details, not in a note | `durable/tools/read.go` | ported (`ImageUnsupportedByModel`) |
+| `676af1d7` | limits below 1 mean 1; find's notice only when more exists | `coding/tools.go` | ported |
+| `bbfc6c7c`, `463b8f89`, `282b01c8` | find: a leading `./` is dropped, a pattern with `/` is anchored at the search path, `\` separates on Windows | `coding/glob.go` | ported |
+| `8da141c2`, `244e5f5d`, `6bf2ab9b` | grep: context printed once, trailing context and the limit notice, totals, a lone CR kept, `./` and `!` in globs, a linked search path | `coding/grepsearch.go` | ported |
+| `a07f2512` | an aborted find does not start fd | `coding/tools.go` | ported: every step checks the context |
+| `4be4cb4f`, `read` of `coding` | the same detail | — | n/a: its `read` never had the note and does not know the model |
+| `705d047c` | shorter system prompt and `edit` guidelines | — | later: the whole prompt changes together, with a new capture |
+
+Differences from pi found on the way and fixed:
+
+- `LsOperations.Exists` and `FindOperations.Glob` were never called. A supplied `Glob` now
+  replaces the search, as in pi.
+- `/c/dir`, `/mnt/c/dir` and `/cygdrive/c/dir` are read as `C:\dir` on Windows (`9524d3a5`, before
+  this range), and a `file:///C:/…` URL gives `C:\…`; it gave `/C:/…`.
+- `filepath.EvalSymlinks` leaves Windows junctions alone, so one file had two queues, and a context
+  file could load twice. `internal/realpath` asks the system, as Node does.
+- What Windows calls a bad name (`a?b`) is a missing file, as in Node, not a failed check.
+- `grep` took a glob after the ignore files; in ripgrep a glob that includes a file overrides them,
+  and an ignore file stops at a nested repository.
+- `grep` reads UTF-16 files that start with a byte-order mark.
+- `\` in a grep glob escapes on Windows too, and `[]]` is a class.
+
+Kept apart from pi: `?` and classes in a glob match one character, where fd and ripgrep match one
+byte, so `?.md` finds `я.md`; `find` sorts its results; `.git` is never searched.
+
+Compared with the originals: spellings and file URLs with pi's `path-utils.ts` run in node (69
+paths); 77 globs with fd and ripgrep 15 on a real tree; grep's context with ripgrep on 300 random
+files. 74 mutants; the gaps they showed in the tests are closed.
+
+Gate: `gofmt`, `go vet ./...`, `go test ./...`; `go test -race` on the file tools of `coding`; the
+tests of `coding`, `durable/tools`, `durable/env` and the two new packages built for linux and run
+under WSL.

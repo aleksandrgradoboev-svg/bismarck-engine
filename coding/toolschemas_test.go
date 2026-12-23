@@ -9,7 +9,8 @@ import (
 
 // TestBuiltinToolSchemasMatchPi compares every built-in tool's parameter schema
 // with the one pi sends, byte for byte (testdata/toolschemas, captured from
-// pi-coding-agent 0.99.2's createToolDefinition). The schemas reach every
+// pi-coding-agent 0.99.2's createToolDefinition, with the find and grep glob
+// descriptions of 1.10.0). The schemas reach every
 // request's tool declarations, so key order and types are model-visible.
 func TestBuiltinToolSchemasMatchPi(t *testing.T) {
 	raw, err := os.ReadFile("testdata/toolschemas/toolschemas-0.99.2.json")

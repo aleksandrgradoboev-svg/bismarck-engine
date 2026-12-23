@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/realpath"
 )
 
 // ConfigDirName is pi's per-project/user config directory name.
@@ -102,7 +103,7 @@ func loadContextFileFromDir(dir string) (ContextFile, bool) {
 // canonicalizePath resolves symlinks, falling back to the input when the path
 // cannot be resolved (pi utils/paths.ts canonicalizePath).
 func canonicalizePath(p string) string {
-	if real, err := filepath.EvalSymlinks(p); err == nil {
+	if real, err := realpath.Of(p); err == nil {
 		return real
 	}
 	return p
@@ -224,14 +225,18 @@ func LoadProjectContextFiles(cwd string) []ContextFile {
 	agentDir := AgentDir()
 
 	var files []ContextFile
+	// Keyed by real path and platform casing: the agent dir can name an
+	// ancestor's file through a link or, on Windows, in different casing, and
+	// one file must be injected only once (upstream ef78485a).
 	seen := map[string]bool{}
+	key := func(cf ContextFile) string { return pathComparisonKey(canonicalizePath(cf.Path)) }
 
 	// An absent agent dir (no home) contributes no GLOBAL context file. Without
 	// this the relative fallback used to read <cwd>/.pi/agent/AGENTS.md — the
 	// repository's own file — as though it were the user's global one.
 	if gc, ok := loadContextFileFromDir(agentDir); ok && agentDir != "" {
 		files = append(files, gc)
-		seen[gc.Path] = true
+		seen[key(gc)] = true
 	}
 
 	// A nested linked worktree's context file shadows the main repo's copy of
@@ -246,9 +251,9 @@ func LoadProjectContextFiles(cwd string) []ContextFile {
 		// itself (upstream f1b2e77f, #10681).
 		if cf, ok := loadContextFileFromDir(current); ok &&
 			!(hasShadowed && filepath.Join(canonicalizePath(current), filepath.Base(cf.Path)) == shadowed) &&
-			!seen[cf.Path] {
+			!seen[key(cf)] {
 			ancestors = append([]ContextFile{cf}, ancestors...)
-			seen[cf.Path] = true
+			seen[key(cf)] = true
 		}
 		parent := filepath.Dir(current)
 		if parent == current {
@@ -521,7 +526,7 @@ func loadSkillsFromDirInternal(dir, root string, mode skillDiscoveryMode, ig *sk
 	}
 	// realpath-dedup: skip a directory whose canonical path was already visited
 	// (guards symlink cycles and duplicate symlink targets).
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
+	if real, err := realpath.Of(dir); err == nil {
 		if visited[real] {
 			return skills, diags
 		}

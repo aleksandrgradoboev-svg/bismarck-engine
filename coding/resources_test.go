@@ -305,3 +305,22 @@ func TestFindNodePackageDir(t *testing.T) {
 		})
 	}
 }
+
+// One file is injected once, whatever names it (upstream ef78485a): here the
+// agent dir is a link to an ancestor of the working directory.
+func TestContextFileLoadedOnceThroughALink(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	shared := folder(t, map[string]string{"AGENTS.md": "shared", "project/AGENTS.md": "own", "project/sub/AGENTS.md": "own"})
+	if err := os.MkdirAll(filepath.Dir(AgentDir()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkFolder(t, shared, AgentDir())
+	files := LoadProjectContextFiles(filepath.Join(shared, "project", "sub"))
+	// Two files that hold the same text are two files.
+	assertContents(t, contextContents(files), "shared", "own", "own")
+	if want := filepath.Join(AgentDir(), "AGENTS.md"); files[0].Path != want {
+		t.Fatalf("the first is %s, want %s", files[0].Path, want)
+	}
+}

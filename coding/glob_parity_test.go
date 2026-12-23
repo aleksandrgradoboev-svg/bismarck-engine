@@ -69,7 +69,19 @@ func TestMatchFdGlobTable(t *testing.T) {
 		{"Readme.MD", "README.md", "/r/README.md", false},
 		{"README*", "readme.md", "/r/readme.md", false},
 		{"README*", "README.md", "/r/README.md", true},
-		// slash patterns are matched against the full (absolute) path with **/
+		// A relative pattern with "/" is anchored at the search path (upstream
+		// 282b01c8), wherever that is.
+		{"src/*.ts", "src/a.ts", "/r/src/a.ts", true},
+		{"src/*.ts", "pkg/src/a.ts", "/r/pkg/src/a.ts", false},
+		{"**/src/*.ts", "pkg/src/a.ts", "/r/pkg/src/a.ts", true},
+		{"**/src/*.ts", "a.ts", "/src/a.ts", false},
+		// A leading "./" is dropped (upstream bbfc6c7c).
+		{"./src/*.ts", "src/a.ts", "/r/src/a.ts", true},
+		{"././a.ts", "deep/a.ts", "/r/deep/a.ts", true},
+		{"src/**", "src", "/r/src", false},
+		// Smart case is the user's pattern's alone.
+		{"src/*.TS", "src/a.ts", "/r/src/a.ts", false},
+		{"src/*.ts", "SRC/A.TS", "/r/SRC/A.TS", true},
 		{"src/**/*.spec.ts", "src/a/t.spec.ts", "/r/src/a/t.spec.ts", true},
 		{"src/**/*.spec.ts", "other/t.spec.ts", "/r/other/t.spec.ts", false},
 		// leading "/" anchors to the absolute path (fd --full-path, no **/)
@@ -81,66 +93,32 @@ func TestMatchFdGlobTable(t *testing.T) {
 		{"**/x.ts", "deep/x.ts", "/r/deep/x.ts", true},
 	}
 	for _, c := range cases {
-		if got := matchFdGlob(c.pattern, c.rel, c.abs); got != c.want {
+		if got := newFdGlob(c.pattern)(c.rel, c.abs); got != c.want {
 			t.Errorf("matchFdGlob(%q, %q, %q) = %v, want %v", c.pattern, c.rel, c.abs, got, c.want)
 		}
 	}
 }
 
-// TestMatchFdGlobWindowsSeparators locks the Windows behavior of upstream
-// d4eaf052b ("support path globs on Windows"): fd matches full paths with
-// NATIVE separators on Windows, so pi rewrites each "/" of a path-containing
-// pattern to the class [/\\]. This port implements fd's matching itself and
-// reaches the same accept set from the other side: matchFdGlob normalizes the
-// CANDIDATE with filepath.ToSlash (identity off Windows) and keeps the
-// pattern "/"-separated. ToSlash only converts backslashes on GOOS=windows,
-// so this table feeds the slash images it produces there for native inputs
-// like `C:\proj\src\a\t.spec.ts`; the windows-gated block feeds the raw
-// native paths, exercising the normalization itself.
-func TestMatchFdGlobWindowsSeparators(t *testing.T) {
-	cases := []struct {
-		pattern string
-		rel     string
-		abs     string
-		want    bool
-	}{
-		// the #6817 shape: a path-containing glob against a drive-absolute
-		// candidate gets the "**/" prepend and matches across "C:/proj"
-		{"src/**/*.spec.ts", "src/a/t.spec.ts", "C:/proj/src/a/t.spec.ts", true},
-		{"src/**/*.spec.ts", "other/t.spec.ts", "C:/proj/other/t.spec.ts", false},
-		{"src/*.go", "src/main.go", "C:/proj/src/main.go", true},
-		// already "**/"-prefixed: no double prepend, still crosses the drive prefix
-		{"**/x.ts", "deep/x.ts", "C:/proj/deep/x.ts", true},
-		// a leading "/" anchors to the start of the full path, which on
-		// Windows is the drive letter — no match on either side (fd anchors
-		// the rewritten [/\\] where "C" sits; here "" vs "C:" fails)
-		{"/proj/*.go", "src/main.go", "C:/proj/main.go", false},
-		// "**" alone matches via the basename branch, drive paths included
-		{"**", "any/x.txt", "C:/proj/any/x.txt", true},
-	}
-	for _, c := range cases {
-		if got := matchFdGlob(c.pattern, c.rel, c.abs); got != c.want {
-			t.Errorf("matchFdGlob(%q, %q, %q) = %v, want %v", c.pattern, c.rel, c.abs, got, c.want)
-		}
-	}
+// On Windows "\\" is a separator, in the pattern and in paths (upstream
+// 463b8f89).
+func TestFdGlobWindowsSeparators(t *testing.T) {
 	if runtime.GOOS != "windows" {
-		return
+		t.Skip("backslash escapes elsewhere")
 	}
-	// Native-separator forms exactly as findTool's WalkDir/Rel produce them on
-	// Windows; here filepath.ToSlash performs the actual conversion.
-	native := []struct {
-		pattern string
-		rel     string
-		abs     string
-		want    bool
+	for _, c := range []struct {
+		pattern, rel, abs string
+		want              bool
 	}{
 		{"src/**/*.spec.ts", `src\a\t.spec.ts`, `C:\proj\src\a\t.spec.ts`, true},
+		{`src\**\*.spec.ts`, `src\a\t.spec.ts`, `C:\proj\src\a\t.spec.ts`, true},
+		{`.\src\*.ts`, `src\t.ts`, `C:\proj\src\t.ts`, true},
 		{"src/**/*.spec.ts", `other\t.spec.ts`, `C:\proj\other\t.spec.ts`, false},
 		{"*.ts", `src\deep\x.ts`, `C:\proj\src\deep\x.ts`, true},
-	}
-	for _, c := range native {
-		if got := matchFdGlob(c.pattern, c.rel, c.abs); got != c.want {
-			t.Errorf("matchFdGlob(%q, %q, %q) = %v, want %v", c.pattern, c.rel, c.abs, got, c.want)
+		{`C:\Proj\src\*.ts`, `src\x.ts`, `C:\Proj\src\x.ts`, true},
+		{"C:/proj/src/*.ts", `src\x.ts`, `D:\proj\src\x.ts`, false},
+	} {
+		if got := newFdGlob(c.pattern)(c.rel, c.abs); got != c.want {
+			t.Errorf("fd glob %q on %q = %v, want %v", c.pattern, c.rel, got, c.want)
 		}
 	}
 }
@@ -170,8 +148,44 @@ func TestMatchRgGlobTable(t *testing.T) {
 		{"*.{ts,js}", "deep/f.js", true},
 	}
 	for _, c := range cases {
-		if got := matchRgGlob(c.pattern, c.rel); got != c.want {
-			t.Errorf("matchRgGlob(%q, %q) = %v, want %v", c.pattern, c.rel, got, c.want)
+		if got := newRgGlob(c.pattern)(c.rel, false) == globIncludes; got != c.want {
+			t.Errorf("rg glob %q includes %q = %v, want %v", c.pattern, c.rel, got, c.want)
+		}
+	}
+}
+
+// What rg --glob says of an entry, checked against rg 15.
+func TestRgGlobDecisions(t *testing.T) {
+	for _, c := range []struct {
+		glob, rel string
+		isDir     bool
+		want      globDecision
+	}{
+		{"", "a.ts", false, globSilent},
+		{"*.ts", "src", true, globSilent}, // walked into: its files may match
+		{"src", "src", true, globIncludes},
+		{"!*.ts", "src/a.ts", false, globExcludes},
+		{"!*.ts", "a.go", false, globSilent},
+		{"!src/*.ts", "src/a.ts", false, globExcludes},
+		{"!src/*.ts", "pkg/src/a.ts", false, globSilent},
+		{"!./src/*.ts", "src/a.ts", false, globExcludes},
+		{"./src/*.ts", "src/a.ts", false, globIncludes},
+		{"!src/", "src", true, globExcludes},
+		{"!src/", "src", false, globSilent},
+		{`\*.ts`, "a.ts", false, globExcludes},
+		{`\*.ts`, "*.ts", false, globIncludes},
+		{"[[]z[]].ts", "[z].ts", false, globIncludes},
+		{"[!a-c].ts", "b.ts", false, globExcludes},
+		{"[!a-c].ts", "d.ts", false, globIncludes},
+		{"[z-a].ts", "b.ts", false, globExcludes},
+		{"[a", "a", false, globExcludes},
+		{"a**.ts", "a.b.ts", false, globIncludes},
+		{"a*", "a", false, globIncludes},
+		{"[a-]", "-", false, globIncludes},
+		{"[a-]", "b", false, globExcludes},
+	} {
+		if got := newRgGlob(c.glob)(c.rel, c.isDir); got != c.want {
+			t.Errorf("rg glob %q on %q (folder: %v) = %v, want %v", c.glob, c.rel, c.isDir, got, c.want)
 		}
 	}
 }

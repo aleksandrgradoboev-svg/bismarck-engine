@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +15,8 @@ import (
 	"sync"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/pathspell"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/realpath"
 )
 
 // localID is the namespace every Local shares: they all see the machine's
@@ -86,8 +87,8 @@ func (l *Local) resolve(path string) string {
 		normalized = home()
 	case strings.HasPrefix(normalized, "~/") || (runtime.GOOS == "windows" && strings.HasPrefix(normalized, `~\`)):
 		normalized = filepath.Join(home(), normalized[2:])
-	case strings.HasPrefix(normalized, "file://"):
-		if p, ok := fileURLPath(normalized); ok {
+	case pathspell.IsFileURL(normalized):
+		if p, err := pathspell.FileURLPath(normalized); err == nil {
 			normalized = p
 		}
 	}
@@ -95,28 +96,6 @@ func (l *Local) resolve(path string) string {
 		return filepath.Clean(normalized)
 	}
 	return filepath.Join(l.cwd, normalized)
-}
-
-// fileURLPath is Node's fileURLToPath for the URLs it accepts.
-func fileURLPath(raw string) (string, bool) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "file" {
-		return "", false
-	}
-	p := u.Path
-	if runtime.GOOS != "windows" {
-		if u.Host != "" && u.Host != "localhost" {
-			return "", false
-		}
-		return p, true
-	}
-	if u.Host != "" && u.Host != "localhost" {
-		return `\\` + u.Host + filepath.FromSlash(p), true // a UNC path
-	}
-	if len(p) >= 3 && p[0] == '/' && p[2] == ':' {
-		p = p[1:]
-	}
-	return filepath.FromSlash(p), true
 }
 
 func (l *Local) AbsolutePath(ctx context.Context, path string) (string, error) {
@@ -405,7 +384,7 @@ func (l *Local) CanonicalPath(ctx context.Context, path string) (string, error) 
 	if err := aborted(ctx, resolved); err != nil {
 		return "", err
 	}
-	canonical, err := filepath.EvalSymlinks(resolved)
+	canonical, err := realpath.Of(resolved)
 	if err != nil {
 		return "", toFileError(err, resolved)
 	}

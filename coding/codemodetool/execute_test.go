@@ -611,7 +611,7 @@ func TestReadResolvesToTextAndImageBlocks(t *testing.T) {
 	if result.IsError {
 		t.Fatal(resultText(t, result))
 	}
-	if got := checkSavedImages(t, resultText(t, result)); got != "==> text 1/2 <==\nhello\n==> text 2/2 <==\nRead image file [image/png]\n<saved>\n<image>" {
+	if got := checkSavedImages(t, resultText(t, result)); got != "==> text 1/2 <==\nhello\n==> text 2/2 <==\nRead image file pixel.png [image/png]\n<saved>\n<image>" {
 		t.Fatalf("got:\n%s", got)
 	}
 	if img, ok := result.Content[len(result.Content)-1].(ai.ImageContent); !ok || img.Data != tinyPNG {

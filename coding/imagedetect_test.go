@@ -106,7 +106,7 @@ func TestReadBMPConvertsToPNG(t *testing.T) {
 		t.Fatal(err)
 	}
 	txt := resultText(r)
-	if !strings.Contains(txt, "Read image file [image/png]") {
+	if !strings.Contains(txt, "[image/png]") {
 		t.Fatalf("expected PNG note, got: %q", txt)
 	}
 	if !strings.Contains(txt, "[Image converted from image/bmp to image/png.]") {
@@ -190,7 +190,7 @@ func TestReadExtensionlessImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resultText(r), "Read image file [image/png]") {
+	if !strings.Contains(resultText(r), "[image/png]") {
 		t.Fatalf("extensionless PNG should read as image: %q", resultText(r))
 	}
 	hasImage := false

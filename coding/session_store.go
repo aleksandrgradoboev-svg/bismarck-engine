@@ -314,7 +314,10 @@ func StartSession(cwd string, model *ai.Model, thinkingLevel ...string) (*Sessio
 func StartSessionIn(sessionDir, cwd string, model *ai.Model, thinkingLevel ...string) (*SessionRecorder, error) {
 	dir := DefaultSessionDir(cwd)
 	if sessionDir != "" {
-		dir = normalizePath(sessionDir)
+		var err error
+		if dir, err = normalizePath(sessionDir); err != nil {
+			return nil, err
+		}
 	}
 	if dir == "" {
 		return nil, fmt.Errorf("cannot locate the agent directory: no home directory is set, so there is nowhere to store sessions. Set HOME (or USERPROFILE on Windows), or pass an explicit session directory")

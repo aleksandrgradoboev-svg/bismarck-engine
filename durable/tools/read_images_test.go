@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -60,7 +61,7 @@ func readImageFile(t *testing.T, dir, name string, data []byte, options imageRea
 	if input == nil {
 		input = []string{"text", "image"}
 	}
-	model := &ai.Model{Input: input}
+	model := &ai.Model{ID: "chosen", Input: input}
 	if options.resize != nil {
 		model.InputLimits = &ai.ModelInputLimits{Images: &ai.ModelImageInputLimits{Resize: options.resize}}
 	}
@@ -131,7 +132,7 @@ func TestReadImagesReturnsASupportedImageWithinTheLimitsAsItIs(t *testing.T) {
 	if !reflect.DeepEqual(result.Output, ai.ContentList{ai.ImageContent{Data: base64.StdEncoding.EncodeToString(png), MimeType: "image/png"}}) {
 		t.Fatalf("output = %#v", result.Output)
 	}
-	if got := messages(result); !reflect.DeepEqual(got, []string{"Read image file [image/png]."}) {
+	if got := messages(result); !reflect.DeepEqual(got, []string{"Read image file a.png [image/png]."}) {
 		t.Fatalf("messages = %q", got)
 	}
 	tiny, err := readImageFile(t, dir, "a.gif", imagetest.GIF(1, 1), imageReadOptions{})
@@ -188,9 +189,14 @@ func TestReadImagesSaysWhenTheModelSeesAPlaceholderInsteadOfTheImage(t *testing.
 	if len(result.Output) != 1 {
 		t.Fatalf("output = %#v", result.Output)
 	}
-	want := "Read image file [image/png]. The current model does not support images; it sees a placeholder instead."
-	if got := messages(result); !reflect.DeepEqual(got, []string{want}) {
+	// The model itself learns of it from the placeholder, not from a note.
+	if got := messages(result); !reflect.DeepEqual(got, []string{"Read image file a.png [image/png]."}) {
 		t.Fatalf("messages = %q", got)
+	}
+	details, err := json.Marshal(result.Details)
+	must(t, err)
+	if string(details) != `{"imageUnsupportedByModel":"chosen"}` {
+		t.Fatalf("details = %s", details)
 	}
 }
 
