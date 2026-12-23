@@ -10,6 +10,27 @@ const LatestProtocolVersion = "2025-11-25"
 // latest one, so older versions stay accepted for servers built on older SDKs.
 var SupportedProtocolVersions = []string{LatestProtocolVersion, "2025-06-18", "2025-03-26", "2024-11-05"}
 
+// StatelessProtocolVersion is the stateless protocol revision: no initialize
+// handshake and no session; every request carries the protocol version and the
+// client's info and capabilities in _meta.
+const StatelessProtocolVersion = "2026-07-28"
+
+// ProtocolMode is how a client picks the protocol (pi McpProtocolMode).
+type ProtocolMode string
+
+const (
+	// ProtocolAuto, also the empty mode: initialize first, as servers of every
+	// earlier revision expect; only when the server rejects it, server/discover
+	// for the stateless revision.
+	ProtocolAuto ProtocolMode = "auto"
+	// ProtocolStateless speaks only the stateless revision.
+	ProtocolStateless ProtocolMode = StatelessProtocolVersion
+)
+
+// LoggingLevel is the severity of a server's log messages: debug, info,
+// notice, warning, error, critical, alert or emergency.
+type LoggingLevel string
+
 // Implementation names a client or server.
 type Implementation struct {
 	Name    string `json:"name"`
@@ -23,9 +44,12 @@ type Root struct {
 	Name string `json:"name,omitempty"`
 }
 
-// ClientCapabilities are what the client announces at initialize.
+// ClientCapabilities are what the client announces at initialize, or with
+// every request on the stateless revision. Extensions are the MCP extensions
+// it supports, by identifier.
 type ClientCapabilities struct {
 	Experimental map[string]any   `json:"experimental,omitempty"`
+	Extensions   map[string]any   `json:"extensions,omitempty"`
 	Roots        *RootsCapability `json:"roots,omitempty"`
 	Sampling     map[string]any   `json:"sampling,omitempty"`
 	Elicitation  map[string]any   `json:"elicitation,omitempty"`
@@ -40,6 +64,7 @@ type RootsCapability struct {
 // capability is kept raw: only presence and a few flags are read.
 type ServerCapabilities struct {
 	Experimental json.RawMessage `json:"experimental,omitempty"`
+	Extensions   json.RawMessage `json:"extensions,omitempty"`
 	Logging      json.RawMessage `json:"logging,omitempty"`
 	Prompts      *ListChanged    `json:"prompts,omitempty"`
 	Resources    *ResourcesCaps  `json:"resources,omitempty"`
@@ -64,6 +89,15 @@ type InitializeResult struct {
 	Capabilities    ServerCapabilities `json:"capabilities"`
 	ServerInfo      Implementation     `json:"serverInfo"`
 	Instructions    string             `json:"instructions,omitempty"`
+}
+
+// SubscriptionFilter names the notification types a subscriptions/listen
+// stream delivers (MCP 2026-07-28).
+type SubscriptionFilter struct {
+	ToolsListChanged      bool     `json:"toolsListChanged,omitempty"`
+	PromptsListChanged    bool     `json:"promptsListChanged,omitempty"`
+	ResourcesListChanged  bool     `json:"resourcesListChanged,omitempty"`
+	ResourceSubscriptions []string `json:"resourceSubscriptions,omitempty"`
 }
 
 // ProgressNotification reports progress on a request that asked for it.
