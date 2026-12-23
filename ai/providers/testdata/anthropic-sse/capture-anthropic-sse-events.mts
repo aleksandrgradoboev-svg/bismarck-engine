@@ -51,11 +51,13 @@
 //              hold: that member is not compared;
 //   oneByte    what pi made of the same body read one byte per read, when
 //              that differs from the whole body in one read (observed, pushed,
-//              message and v8Cause as above): pi's reader splits lines per
-//              read, so a "\r" that ends a read ends its line, and a "\r\n"
-//              split across two reads is two line breaks.
+//              message and v8Cause as above). Since da7e26cc8 it never does.
 // A row may make the observer throw ("observer boom") on the observed event at
 // index throwAt, after aborting the request when abortFirst is set.
+//
+// Re-captured at bd6ea5c9 against the 1.10.0 build on 2026-12-23: with the
+// shared SseDecoder (da7e26cc8) no row has a oneByte outcome any more, and raw
+// drops the lines of a block with neither event nor data. Nothing else changed.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -216,24 +218,22 @@ const cases: Case[] = [
 	// observer never sees null.
 	{ name: "nullMessageStartFails", sse: frames(ev("message_start", "null")) },
 	{ name: "nullAfterStartFails", sse: frames(messageStart, blockStart, ev("content_block_delta", "null"), blockStop) },
-	// raw= lists every non-empty line of the event, comments included. A block
-	// with neither an event name nor data is not flushed, so its lines stay in
-	// the buffer and lead the next event's raw...
+	// raw= lists every non-empty line of the event, comments included, but not
+	// those of an earlier block with neither an event name nor data
+	// (da7e26cc8; before it they led the next event's raw)...
 	{
-		name: "rawKeepsUnflushedLines",
+		name: "rawDropsEmptyBlocks",
 		sse: ": keepalive\n\nid: 3\nretry: 5\n\n" + frames(ev("message_start", "null")),
 	},
-	// ...while a flushed event, even one that is then skipped, resets it.
+	// ...nor those of an earlier event, even one that is then skipped.
 	{
 		name: "rawResetsAfterSkippedEvent",
 		sse: frames(ev("ping", "{}"), ev("message_start", "null")),
 	},
 	// Lines split on a lone CR too.
 	{ name: "rawSplitsOnCR", sse: "event: message_start\rdata: null\r\r" },
-	// A "\r\n" is one line break within a read. Read one byte per read, each
-	// "\r" ends its line at the end of its read and the "\n" that starts the
-	// next read ends an empty one, which flushes the event before its data
-	// line: its oneByte outcome is a parse failure of empty data.
+	// A "\r\n" is one line break, split across two reads included (da7e26cc8;
+	// before it the split one was two, and the row had a oneByte outcome).
 	{ name: "crlfLineEndings", sse: frames(...minimal).replaceAll("\n", "\r\n") },
 	// A JSON syntax error: the message embeds V8's JSON.parse text, then data=
 	// (the data lines joined with a newline) and raw= (the lines joined with a

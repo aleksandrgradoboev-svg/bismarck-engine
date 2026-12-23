@@ -2304,7 +2304,7 @@ func TestAgentForwardsPrepareRequest(t *testing.T) {
 // "attributes requests to pi by default and merges a configured identity over
 // it" (upstream adc5fa9f, 04a93bad). DIVERGENCE: the default identity has no
 // attribution here (DefaultAgentIdentity), so the first and last requests
-// carry none where pi's carry PI_ATTRIBUTION.
+// carry only the client where pi's carry PI_ATTRIBUTION.
 func TestAgentMergesAConfiguredIdentityOverTheDefault(t *testing.T) {
 	var received []*ai.ClientIdentity
 	a := NewAgent(AgentOptions{
@@ -2334,10 +2334,11 @@ func TestAgentMergesAConfiguredIdentityOverTheDefault(t *testing.T) {
 	if err := a.Prompt(ctx, "and again"); err != nil {
 		t.Fatal(err)
 	}
+	client := "pi-agent-core"
 	want := []*ai.ClientIdentity{
-		{},
-		{Attribution: &acme, UserAgent: &short},
-		{UserAgent: &short},
+		{Client: &client},
+		{Attribution: &acme, UserAgent: &short, Client: &client},
+		{UserAgent: &short, Client: &client},
 	}
 	if !reflect.DeepEqual(received, want) {
 		t.Fatalf("identities = %+v, want %+v", received, want)

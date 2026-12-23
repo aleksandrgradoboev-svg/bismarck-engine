@@ -178,14 +178,12 @@ func detectOpenAICompat(model *ai.Model) openAICompletionsCompat {
 
 	thinkingFormat := "openai"
 	switch {
-	case isDeepSeek:
+	case isDeepSeek, isAntLing: // Ant Ling since pi 9627ebab8
 		thinkingFormat = "deepseek"
 	case isZai:
 		thinkingFormat = "zai"
 	case isTogether:
 		thinkingFormat = "together"
-	case isAntLing:
-		thinkingFormat = "ant-ling"
 	case isOpenRouter:
 		thinkingFormat = "openrouter"
 	}
@@ -243,6 +241,9 @@ func getOpenAICompat(model *ai.Model) openAICompletionsCompat {
 	applyCompat(o, "supportsFinishReason", &c.SupportsFinishReason)
 	applyCompat(o, "maxTokensField", &c.MaxTokensField)
 	applyCompat(o, "thinkingFormat", &c.ThinkingFormat)
+	if c.ThinkingFormat == "ant-ling" {
+		c.ThinkingFormat = "deepseek" // the deprecated name still reads (pi 1e7bc7213)
+	}
 	applyCompat(o, "supportsStrictMode", &c.SupportsStrictMode)
 	applyCompat(o, "supportsOpenAIGrammarTools", &c.SupportsOpenAIGrammarTools)
 	applyCompat(o, "supportsMidConvoSystemMessages", &c.SupportsMidConvoSystemMessages)

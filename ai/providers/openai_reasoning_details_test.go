@@ -935,13 +935,17 @@ func TestAppendOpenAIReasoningDetailMergesDeltas(t *testing.T) {
 	}{
 		{
 			// `index ??= source.index`: 0 is falsy but PRESENT, so it stays.
-			// `||=` here would let the second delta's 7 through.
+			// Differing indexes are different entries (upstream 7bfc17716).
 			name: "an index of 0 is present and survives",
 			deltas: []string{
 				`{"type":"reasoning.text","text":"a","index":0}`,
-				`{"type":"reasoning.text","text":"b","index":7}`,
+				`{"type":"reasoning.text","text":"b"}`,
+				`{"type":"reasoning.text","text":"c","index":7}`,
 			},
-			want: []string{`{"type":"reasoning.text","text":"ab","index":0}`},
+			want: []string{
+				`{"type":"reasoning.text","text":"ab","index":0}`,
+				`{"type":"reasoning.text","text":"c","index":7}`,
+			},
 		},
 		{
 			// The operators diverge on the empty string: `format ||=` overwrites
@@ -965,13 +969,14 @@ func TestAppendOpenAIReasoningDetailMergesDeltas(t *testing.T) {
 		},
 		{
 			// Filling from a member the source does not have assigns undefined,
-			// and JSON.stringify omits an undefined value: the key is gone.
+			// and JSON.stringify omits an undefined value: the key is gone. A
+			// signature is only filled from a non-empty one, so null stays.
 			name: "an absent source member erases a null target member",
 			deltas: []string{
 				`{"type":"reasoning.text","text":"a","signature":null,"id":null,"index":1}`,
 				`{"type":"reasoning.text","text":"b"}`,
 			},
-			want: []string{`{"type":"reasoning.text","text":"ab","index":1}`},
+			want: []string{`{"type":"reasoning.text","text":"ab","signature":null,"index":1}`},
 		},
 		{
 			name: "a non-empty signature is not replaced",

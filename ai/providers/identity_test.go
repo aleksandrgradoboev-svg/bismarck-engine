@@ -64,7 +64,7 @@ func TestIdentityAppliesBelowModelAndRequestHeaders(t *testing.T) {
 		},
 	}}).Result()
 	h := client.sent(t)
-	if got := h.Get("User-Agent"); got != "pi" {
+	if got := h.Get("User-Agent"); got != "pi pi-ai" {
 		t.Errorf("User-Agent = %q, want pi", got)
 	}
 	if got := h.Get("X-OpenRouter-Title"); got != "model-title" {
@@ -122,13 +122,14 @@ func TestIdentityMergesTheRequestOverTheWrapperAndModels(t *testing.T) {
 	}
 
 	fromModels := send(models, nil)
-	if fromModels.Get("User-Agent") != "pi" || fromModels.Get("X-OpenRouter-Title") != "models" {
+	if fromModels.Get("User-Agent") != "pi pi-ai" || fromModels.Get("X-OpenRouter-Title") != "models" {
 		t.Fatalf("from Models: User-Agent %q, title %q", fromModels.Get("User-Agent"), fromModels.Get("X-OpenRouter-Title"))
 	}
 
-	wrapped := ai.WithClientIdentity(models, ai.ClientIdentity{Attribution: attribution("wrapper")})
+	durable, coding := "pi-durable", "pi-coding-agent"
+	wrapped := ai.WithClientIdentity(models, ai.ClientIdentity{Attribution: attribution("wrapper"), Client: &durable})
 	fromWrapper := send(wrapped, nil)
-	if fromWrapper.Get("User-Agent") != "pi" || fromWrapper.Get("X-OpenRouter-Title") != "wrapper" {
+	if fromWrapper.Get("User-Agent") != "pi pi-durable" || fromWrapper.Get("X-OpenRouter-Title") != "wrapper" {
 		t.Fatalf("from the wrapper: User-Agent %q, title %q", fromWrapper.Get("User-Agent"), fromWrapper.Get("X-OpenRouter-Title"))
 	}
 	if wrapped.GetModel("openrouter", "test-model") != model {
@@ -141,12 +142,12 @@ func TestIdentityMergesTheRequestOverTheWrapperAndModels(t *testing.T) {
 	}
 	models.SetProvider(identityProvider("openrouter", model))
 
-	fromRequest := send(wrapped, &ai.ClientIdentity{NoAttribution: true})
+	fromRequest := send(wrapped, &ai.ClientIdentity{NoAttribution: true, Client: &coding})
 	if _, ok := fromRequest["X-Openrouter-Title"]; ok {
 		t.Fatalf("X-OpenRouter-Title = %q, want none", fromRequest.Get("X-OpenRouter-Title"))
 	}
-	if got := fromRequest.Get("User-Agent"); got != "pi" {
-		t.Fatalf("User-Agent = %q, want pi", got)
+	if got := fromRequest.Get("User-Agent"); got != "pi pi-coding-agent" {
+		t.Fatalf("User-Agent = %q, want pi pi-coding-agent", got)
 	}
 }
 

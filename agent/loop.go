@@ -1110,9 +1110,11 @@ func emitToolResultMessage(trm ai.ToolResultMessage, emit EventSink) {
 // upstream adc5fa9f, 04a93bad).
 //
 // DIVERGENCE (bismarck-engine): pi's default attributes requests to pi
-// (`{ attribution: PI_ATTRIBUTION }`); here it is pi-ai's defaults, with no
-// attribution. A product embedding the engine does not announce itself to
+// (`attribution: PI_ATTRIBUTION`); here it names only the client
+// "pi-agent-core", as pi's does too (ad224e730). A product embedding the engine does not announce itself to
 // model providers as pi unless its owner asks: it sets
 // AgentOptions.Identity, and cmd/pi does so from PI_TELEMETRY
 // (coding.ClientIdentity).
-var DefaultAgentIdentity = ai.ClientIdentity{}
+var DefaultAgentIdentity = ai.ClientIdentity{Client: &agentClient}
+
+var agentClient = "pi-agent-core"

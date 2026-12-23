@@ -93,11 +93,11 @@ func TestResolveModelProviderPrefixFallsBackToFullID(t *testing.T) {
 }
 
 func TestResolveModelCaseInsensitive(t *testing.T) {
-	r, err := resolveSpec("ANTHROPIC/CLAUDE-SONNET-4-5")
+	r, err := resolveSpec("ANTHROPIC/CLAUDE-SONNET-5-5")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(r.Model.Provider) != "anthropic" || r.Model.ID != "claude-sonnet-4-5" {
+	if string(r.Model.Provider) != "anthropic" || r.Model.ID != "claude-sonnet-5-5" {
 		t.Fatalf("case-insensitive resolution failed: %s/%s", r.Model.Provider, r.Model.ID)
 	}
 }
@@ -105,18 +105,18 @@ func TestResolveModelCaseInsensitive(t *testing.T) {
 // A ":<level>" suffix parses off and surfaces alongside the model
 // (parseModelPattern). Levels: off|minimal|low|medium|high|xhigh.
 func TestResolveModelThinkingLevelSuffix(t *testing.T) {
-	r, err := resolveSpec("anthropic/claude-sonnet-4-5:high")
+	r, err := resolveSpec("anthropic/claude-sonnet-5-5:high")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Model.ID != "claude-sonnet-4-5" || r.ThinkingLevel != "high" {
+	if r.Model.ID != "claude-sonnet-5-5" || r.ThinkingLevel != "high" {
 		t.Fatalf("suffix parse wrong: id=%s level=%q", r.Model.ID, r.ThinkingLevel)
 	}
-	// Bare-id pattern with suffix. "claude-sonnet-4-5" is on several catalog
+	// Bare-id pattern with suffix. "claude-sonnet-5-5" is on several catalog
 	// providers, so the authenticated one decides, and the suffix does not
 	// change which (pi d7f7e0df).
 	anthropicOnly := func(provider string) bool { return provider == "anthropic" }
-	r, err = ResolveCliModel(CliModelOptions{Model: "claude-sonnet-4-5:xhigh", HasAuth: anthropicOnly})
+	r, err = ResolveCliModel(CliModelOptions{Model: "claude-sonnet-5-5:xhigh", HasAuth: anthropicOnly})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestResolveModelThinkingLevelSuffix(t *testing.T) {
 		t.Fatalf("bare-id suffix parse wrong: model=%v level=%q", r.Model, r.ThinkingLevel)
 	}
 	// No suffix → empty level.
-	r, err = resolveSpec("anthropic/claude-sonnet-4-5")
+	r, err = resolveSpec("anthropic/claude-sonnet-5-5")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,11 +182,27 @@ func TestResolveModelCustomIDFallbackThinkingSuffix(t *testing.T) {
 	}
 }
 
+// nonReasoningMistralDefault makes mistral's fallback template non-reasoning for
+// the test: every provider's default model reasons since the 1.10.0 catalog.
+func nonReasoningMistralDefault(t *testing.T) {
+	t.Helper()
+	m := ai.GetModel("mistral", defaultModelPerProvider["mistral"])
+	if m == nil {
+		t.Fatal("mistral's default is not in the catalog")
+	}
+	reasoning := m.Reasoning
+	m.Reasoning = false
+	t.Cleanup(func() { m.Reasoning = reasoning })
+	if ai.GetModel("mistral", m.ID).Reasoning {
+		t.Fatal("GetModel returned a copy")
+	}
+}
+
 // pi 1fc80f4f (#5552): a requested thinking level on a custom-id fallback must
 // set reasoning:true even when the provider's template model is non-reasoning,
-// so the level is honored. mistral's fallback template is non-reasoning, so the
-// flip is observable here.
+// so the level is honored.
 func TestResolveModelCustomIDFallbackThinkingSuffixSetsReasoning(t *testing.T) {
+	nonReasoningMistralDefault(t)
 	r, err := resolveSpec("mistral/my-custom-model-id:high")
 	if err != nil {
 		t.Fatal(err)
@@ -202,6 +218,7 @@ func TestResolveModelCustomIDFallbackThinkingSuffixSetsReasoning(t *testing.T) {
 // The :off level is not a request to think: reasoning must stay false on a
 // non-reasoning fallback template (pi gates on requestedThinking !== "off").
 func TestResolveModelCustomIDFallbackThinkingOffKeepsReasoningFalse(t *testing.T) {
+	nonReasoningMistralDefault(t)
 	r, err := resolveSpec("mistral/my-custom-model-id:off")
 	if err != nil {
 		t.Fatal(err)
@@ -286,10 +303,11 @@ func TestResolveModelCustomIDFallbackInvalidSuffix(t *testing.T) {
 //
 // catalogPending are pi's entries the port cannot take until the catalog is
 // regenerated, each with the port's entry until then. The test requires both
-// halves to still differ, so a regeneration has to clear the list. The 1.4.0
-// catalog cleared nvidia's (95364a54) and the azure rename's (a37306d4).
+// halves to still differ, so a regeneration has to clear the list. The capture
+// is the release's, as the catalog is: at the pin after it, only google-ai-ultra
+// differs (gemini-helium, which the 1.10.0 catalog lacks).
 func TestDefaultModelPerProviderMatchesPi(t *testing.T) {
-	const file = "testdata/defaultmodels/default-models-f049787d.json"
+	const file = "testdata/defaultmodels/default-models-1.10.0.json"
 	catalogPending := map[string]struct{ pi, port string }{}
 	data, err := os.ReadFile(file)
 	if err != nil {

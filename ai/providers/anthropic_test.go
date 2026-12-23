@@ -337,7 +337,7 @@ func TestAnthropicOAuthHeadersAndStealth(t *testing.T) {
 
 // The Claude Code identity version is a byte-golden wire value, not an internal
 // detail: it must equal upstream's `claudeCodeVersion` literal
-// (packages/ai/src/api/anthropic-messages.ts, "2.1.280" as of upstream
+// (packages/ai/src/api/anthropic-messages.ts, "2.1.322" as of upstream
 // 3a624b82d). Every other assertion in the port spells this header through the
 // constant, so this is the one place that pins the literal — without it a stale
 // constant would keep the whole suite green while every OAuth request went out
@@ -346,7 +346,7 @@ func TestAnthropicClaudeCodeUserAgentPinnedToUpstream(t *testing.T) {
 	h := captureAnthropicHeaders(t, anthropicUAModel(), anthropicUAOptions(ai.ProviderRequestOptions{
 		APIKey: "sk-ant-oat-secret",
 	}))
-	wantUserAgent(t, h, "claude-cli/2.1.280")
+	wantUserAgent(t, h, "claude-cli/2.1.322")
 }
 
 // --- Job A.2: cache_control 1h beta on long retention ---
@@ -1377,7 +1377,7 @@ func streamAnthropicSSE(t *testing.T, model *ai.Model, sse string) *ai.Assistant
 // the errors constrained sampling can raise.
 func mustBuildAnthropicParams(t *testing.T, model *ai.Model, req ai.Context, oauth bool, opts *AnthropicOptions) map[string]any {
 	t.Helper()
-	params, _, err := buildAnthropicParams(model, ai.NormalizeContext(req), oauth, opts, false)
+	params, _, err := buildAnthropicParams(model, ai.NormalizeContext(req), oauth, opts, anthropicParamsFlags{})
 	if err != nil {
 		t.Fatalf("buildAnthropicParams: %v", err)
 	}
@@ -1493,7 +1493,7 @@ func TestAnthropicStrictUnsupportedKeywordsMatchPi(t *testing.T) {
 					Type: ai.ConstrainedSamplingJSONSchema, Strict: ai.ConstrainedSamplingStrictness(row.Strict),
 				}}},
 		}
-		body, _, err := buildAnthropicParams(model, ai.NormalizeContext(req), false, &AnthropicOptions{}, false)
+		body, _, err := buildAnthropicParams(model, ai.NormalizeContext(req), false, &AnthropicOptions{}, anthropicParamsFlags{})
 		if row.Error != "" {
 			if err == nil || err.Error() != row.Error {
 				t.Errorf("%s/%s: err = %v, pi = %q", row.Name, row.Strict, err, row.Error)
@@ -1558,7 +1558,7 @@ func TestAnthropicStrictToolsRequireFails(t *testing.T) {
 			},
 		}},
 	}
-	_, _, err := buildAnthropicParams(model, ai.NormalizeContext(req), false, &AnthropicOptions{}, false)
+	_, _, err := buildAnthropicParams(model, ai.NormalizeContext(req), false, &AnthropicOptions{}, anthropicParamsFlags{})
 	assertErrString(t, err, `Tool "js_require" requires JSON-schema constrained sampling, but strict tools are unsupported.`)
 }
 

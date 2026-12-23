@@ -38,6 +38,10 @@
 // follow it, f715a15c's ToolCallArgumentsStream) were added on 2026-10-28 and
 // the capture re-taken at the same 89c921d8, under the same node_modules:
 // every earlier row came out byte for byte as before.
+//
+// Re-captured at bd6ea5c9 on 2026-12-23: the shared SseDecoder (da7e26cc8)
+// joins an event's data lines, which changed one row; it was replaced by
+// twoValuesInOneEventFail and dataLinesAreJoined, and crLineEndings added.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -128,11 +132,21 @@ const cases: Case[] = [
 		name: "truthyNonObjectsAreObservedAndPushed",
 		sse: framed(start) + frame("5") + frame('"x"') + frame("true") + frame("[1]") + framed(textStart, textDelta, textEnd, done),
 	},
-	// Only a frame's FIRST data line is read, trimmed as String.prototype.trim.
+	// An event's data lines are joined by a newline (da7e26cc8; before it only
+	// the first was read), so two JSON values in one event do not parse...
 	{
-		name: "firstDataLineOnly",
-		sse: `data: ${JSON.stringify(start)}\ndata: ${JSON.stringify(textStart)}\n\n` + framed(textStart, textDelta, textEnd) + `data: \t${JSON.stringify(done)}  \n\n`,
+		name: "twoValuesInOneEventFail",
+		sse: `data: ${JSON.stringify(start)}\ndata: ${JSON.stringify(textStart)}\n\n` + framed(textStart, textDelta, textEnd, done),
+		v8Error: `${JSON.stringify(start)}\n${JSON.stringify(textStart)}`,
 	},
+	// ...and one value over two lines does. Data is trimmed as
+	// String.prototype.trim.
+	{
+		name: "dataLinesAreJoined",
+		sse: `data: {"type":\ndata: "start"}\n\n` + framed(textStart, textDelta, textEnd) + `data: \t${JSON.stringify(done)}  \n\n`,
+	},
+	// Lines end at a lone CR too.
+	{ name: "crLineEndings", sse: framed(start, textStart, textDelta, textEnd, done).replaceAll("\n", "\r") },
 	// CRLF framing is normalized, and a trailing frame with no blank line after
 	// it is still read.
 	{
