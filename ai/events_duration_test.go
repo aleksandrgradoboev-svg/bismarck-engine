@@ -54,7 +54,9 @@ func TestAssistantStreamKeepsAnExistingDuration(t *testing.T) {
 	inner.Push(AssistantMessageEvent{Type: EventDone, Reason: StopStop, Message: answer})
 	measured := *answer.DurationMs
 	outer.Push(AssistantMessageEvent{Type: EventDone, Reason: StopStop, Message: answer})
-	if *answer.DurationMs != measured || measured >= 20 {
+	// The outer stream is at least 20 ms older, so its own time would differ,
+	// however long the inner push took.
+	if *answer.DurationMs != measured {
 		t.Fatalf("durationMs = %d, measured %d", *answer.DurationMs, measured)
 	}
 
