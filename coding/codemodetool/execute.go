@@ -712,8 +712,9 @@ type Options struct {
 func Definition(opts Options) coding.ToolDefinition {
 	inactive := false
 	notices := noticeFields(opts.Notices)
-	// The direct tools active when the last section was written; nil before the
-	// first. The session calls both hooks with its registry locked.
+	// The direct tools the last prompt's section lists: none when codemode was
+	// not active for it; nil before the first prompt. The session calls both
+	// hooks with its registry locked.
 	var listed map[string]bool
 	tool := agent.AgentTool{
 		Name:  ToolName,
@@ -739,18 +740,17 @@ func Definition(opts Options) coding.ToolDefinition {
 			return PrepareLoadout(l, opts.Loadout.mode(), listed), nil
 		},
 		PromptSection: func(l coding.ToolLoadout) string {
+			// Unlike pi, which records the active direct tools here too: when
+			// codemode is activated after the sections were written, mode only
+			// would hide tools that no section lists.
 			listed = map[string]bool{}
-			active := false
+			if !slices.ContainsFunc(l.Declared, func(t agent.AgentTool) bool { return t.Name == ToolName }) {
+				return ""
+			}
 			for _, t := range l.Declared {
-				if t.Name == ToolName {
-					active = true
-				}
 				if l.Exposure(t.Name) == coding.ToolExposureDirect {
 					listed[t.Name] = true
 				}
-			}
-			if !active {
-				return ""
 			}
 			return Section(l, opts.Loadout.mode(), opts.Loadout.inlineBudget())
 		},

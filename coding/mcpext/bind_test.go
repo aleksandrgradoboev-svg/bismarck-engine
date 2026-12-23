@@ -561,3 +561,47 @@ func TestServerNamespaceDescription(t *testing.T) {
 		t.Fatalf("%d", utf16Length(ns.Description))
 	}
 }
+
+// A Reconnect whose caller gives up goes on connecting, so the namespace stays
+// pending until the attempt ends, and scripts wait for it.
+func TestAbandonedReconnectStaysPending(t *testing.T) {
+	var mu sync.Mutex
+	opened := 0
+	slow := make(chan struct{})
+	var once sync.Once
+	finish := func() { once.Do(func() { close(slow) }) }
+	b := bindTransports(t, docsEntry(""), func(name string) (mcp.Transport, error) {
+		mu.Lock()
+		opened++
+		first := opened == 1
+		mu.Unlock()
+		if first {
+			return nil, errors.New("down")
+		}
+		<-slow
+		_, tr := newFakeServer(docsServer[name])
+		return tr, nil
+	}, codemodetool.LoadoutOptions{}, nil)
+	t.Cleanup(finish)
+	b.release()
+	if err := b.m.WaitForServers(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(b.sess.PendingNamespaces()) == 0 })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := b.m.Reconnect(ctx, "docs"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("reconnect: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(b.sess.PendingNamespaces()); n != 1 {
+		t.Fatalf("%d pending", n)
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		finish()
+	}()
+	if result := b.runScript(t, `return await tools.mcp__docs__search({});`); result.IsError {
+		t.Fatalf("script: %s", resultTexts(result))
+	}
+}

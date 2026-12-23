@@ -909,13 +909,19 @@ func (m *Manager) Reconnect(ctx context.Context, name string) error {
 	if declare {
 		m.changed()
 	}
-	var err error
-	func() {
+	if previous != nil {
+		<-previous
+	}
+	err := conn.Reconnect(ctx)
+	if ctx.Err() == nil {
+		close(ready)
+		return err
+	}
+	// The caller gave up, but the attempt goes on: whoever waits for the server
+	// waits for its end.
+	go func() {
 		defer close(ready)
-		if previous != nil {
-			<-previous
-		}
-		err = conn.Reconnect(ctx)
+		conn.waitOpening()
 	}()
 	return err
 }

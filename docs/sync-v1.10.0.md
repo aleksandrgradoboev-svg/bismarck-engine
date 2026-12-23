@@ -368,6 +368,8 @@ What differs from pi:
 - pi registers sections and pending namespaces through its extension API; here they are fields of
   `ToolDefinition` and a method of `Session`.
 - The description names a docs file only when `Options.DocsPath` is set: the engine ships none.
+- In mode `only`, direct tools stay declared when codemode is activated after the prompt's sections
+  were written (an MCP server's demoted tool does so); pi hides them although no section lists them.
 - A server that needs a sign-in fails a script's call with `it needs a sign-in`, without pi's
   `/mcp login`, which this engine does not have.
 

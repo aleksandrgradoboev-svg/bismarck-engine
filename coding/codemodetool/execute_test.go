@@ -980,3 +980,27 @@ func TestTruncationKeepsWholeCharacters(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// Codemode activated after the prompt's sections were written hides no direct
+// tool in mode only: no section lists them yet. The next prompt's does.
+func TestLateActivationKeepsDirectToolsDeclared(t *testing.T) {
+	h := setup(t, coding.SessionOptions{})
+	h.mode = ModeOnly
+	h.sess.SetActiveTools([]string{"echo"})
+	late := h.sess.AddBeforeRun(func(context.Context) {
+		h.sess.SetActiveTools(append(h.sess.ActiveToolNames(), ToolName))
+	})
+	if _, err := h.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	late()
+	if got := h.model.requests[0]; !slices.Contains(got, "echo") || !slices.Contains(got, ToolName) || h.section() != "" {
+		t.Fatalf("first request %v, section:\n%s", got, h.section())
+	}
+	if _, err := h.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.model.requests[1]; slices.Contains(got, "echo") || !strings.Contains(h.section(), "### `echo`") {
+		t.Fatalf("second request %v, section:\n%s", got, h.section())
+	}
+}
