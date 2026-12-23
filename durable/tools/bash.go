@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
@@ -239,12 +241,26 @@ func NewBashTool(options BashToolOptions) *harness.ToolRegistration {
 // as the coding agent's powershell tool does.
 const utf8Output = "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}"
 
+// withDefault is env with name set to value unless env names it, in any case,
+// as Windows compares names. env itself, which may be the host's, stays as it is.
+func withDefault(env map[string]string, name, value string) map[string]string {
+	for k := range env {
+		if strings.EqualFold(k, name) {
+			return env
+		}
+	}
+	out := map[string]string{name: value}
+	maps.Copy(out, env)
+	return out
+}
+
 var powerShellArgs = []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"}
 
 // NewPowerShellTool is the powershell tool (pi createPowerShellTool): like
 // bash but through PowerShell instead of the environment's shell — pwsh, else
 // Windows PowerShell, started directly with the command as an argument, so
-// no other shell parses it.
+// no other shell parses it. PowerShell 7 telemetry is off unless Prepare set
+// POWERSHELL_TELEMETRY_OPTOUT.
 func NewPowerShellTool(options PowerShellToolOptions) *harness.ToolRegistration {
 	programs := options.Programs
 	if programs == nil {
@@ -268,6 +284,9 @@ func NewPowerShellTool(options PowerShellToolOptions) *harness.ToolRegistration 
 			if err != nil {
 				return harness.ToolExecutionResult{}, err
 			}
+			// pwsh spends about 25 ms of every start on telemetry, and this
+			// starts one per command (upstream e89292e2, #13102).
+			execution.Env = withDefault(execution.Env, "POWERSHELL_TELEMETRY_OPTOUT", "1")
 			script := utf8Output + "\n" + execution.Command
 			commands := make([]env.Command, len(programs))
 			for i, program := range programs {

@@ -37,6 +37,10 @@ func KillShellProcessTree(cmd *exec.Cmd) error {
 	return killProcessTree(cmd, runtime.GOOS == "darwin")
 }
 
+// KillExitedGroup kills what is left of the process group of a command that
+// was waited for: background processes keep the group after its leader is gone.
+func KillExitedGroup(cmd *exec.Cmd) { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
 func killProcessTree(cmd *exec.Cmd, stopFirst bool) error {
 	if cmd.Process == nil {
 		return nil

@@ -4,6 +4,7 @@
 package proc
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +12,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 )
 
 // legacyWSLBash matches the legacy Windows-bundled WSL launcher
@@ -99,21 +103,91 @@ func WinJoin(parts ...string) string {
 	return WinNormalize(strings.Join(kept, `\`))
 }
 
-// Shell is how commands run: Shell with Args and the command appended, or,
-// for legacy WSL bash, with the command on stdin.
+// Transport is how a command reaches a shell.
+type Transport int
+
+const (
+	// Argv appends the command to the shell's arguments.
+	Argv Transport = iota
+	// Stdin writes the command to the shell's standard input.
+	Stdin
+	// Env sets the command in CommandEnvVar.
+	Env
+)
+
+// CommandEnvVar carries the command to a shell with the Env transport (pi
+// SHELL_COMMAND_ENV_VAR).
+const CommandEnvVar = "PI_BASH_COMMAND"
+
+// envCommandRunner is the script a shell with the Env transport runs (pi
+// WINDOWS_ENV_COMMAND_RUNNER, 4b9d057f, #12340). Bash builds for Windows (Git
+// Bash, MSYS2, Cygwin) parse their command line with the Cygwin runtime, which
+// silently cuts quoted arguments after about 8 KB and splits unquoted ones at
+// newlines, so `bash -c <command>` can run only part of a command. An
+// environment variable arrives whole or not at all. The runner drops the
+// variable before the command runs, so child processes do not inherit it, and
+// fails without it, for a caller that still appends the command to the
+// arguments. The unset shares the command's first line, so $LINENO and error
+// line numbers match `bash -c`; `--` keeps a command that starts with `-` from
+// being read as an option of eval.
+const envCommandRunner = `: "${` + CommandEnvVar + `?pi: the command was not passed in ` + CommandEnvVar + `}"; eval -- "unset ` + CommandEnvVar + `; $` + CommandEnvVar + `"`
+
+// Shell is how commands run: the shell at Path with Args, and the command
+// handed over by Transport.
 type Shell struct {
-	Path  string
-	Args  []string
-	Stdin bool
+	Path      string
+	Args      []string
+	Transport Transport
+}
+
+// CommandArgs are the shell's arguments for command.
+func (s Shell) CommandArgs(command string) []string {
+	args := slices.Clone(s.Args)
+	if s.Transport == Argv {
+		args = append(args, command)
+	}
+	return args
+}
+
+// Deliver hands command to cmd when it does not go in the arguments. Call it
+// after cmd.Env is set and before cmd starts; a nil cmd.Env means the
+// process's own environment, as it does for exec.
+func (s Shell) Deliver(cmd *exec.Cmd, command string) {
+	switch s.Transport {
+	case Stdin:
+		cmd.Stdin = strings.NewReader(command)
+	case Env:
+		env := cmd.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		cmd.Env = append(slices.Clone(env), CommandEnvVar+"="+command)
+	}
 }
 
 // BashShell is pi's getBashShellConfig: legacy WSL bash takes the command on
-// stdin (`bash -s`); every other bash takes `bash -c <command>`.
-func BashShell(path string) Shell {
+// stdin (`bash -s`), a bash built for Windows in CommandEnvVar, and every
+// other shell as `-c <command>`.
+func BashShell(path string) Shell { return bashShell(path, runtime.GOOS == "windows") }
+
+func bashShell(path string, windows bool) Shell {
 	if IsLegacyWSLBashPath(path) {
-		return Shell{Path: path, Args: []string{"-s"}, Stdin: true}
+		return Shell{Path: path, Args: []string{"-s"}, Transport: Stdin}
+	}
+	if windows && isWindowsBashPath(path) {
+		return Shell{Path: path, Args: []string{"-c", envCommandRunner}, Transport: Env}
 	}
 	return Shell{Path: path, Args: []string{"-c"}}
+}
+
+// isWindowsBashPath is pi's isWindowsBashPath. Other custom shells keep the
+// command in the arguments. Launchers under WindowsApps (the bash.exe alias
+// and its package directories) start WSL, which does not receive Windows
+// environment variables.
+func isWindowsBashPath(path string) bool {
+	segments := strings.Split(strings.ToLower(WinNormalize(path)), `\`)
+	name := segments[len(segments)-1]
+	return (name == "bash.exe" || name == "bash") && !slices.Contains(segments[:len(segments)-1], "windowsapps")
 }
 
 // ErrCustomShellMissing is a configured shell path that does not exist.
@@ -121,17 +195,43 @@ var ErrCustomShellMissing = errors.New("Custom shell path not found")
 
 // ResolveShell is pi's getShellConfig. pi never uses $SHELL or cmd: a
 // configured path must exist; Unix resolves /bin/bash, then bash on PATH,
-// then sh; Windows resolves Git Bash in its install locations, then bash.exe
-// on PATH, else fails with a message that ends with hint, the third way to
-// get a shell. exists reports whether a path exists.
+// then sh; Windows resolves Git Bash in its install locations, then Git Bash
+// of the git on PATH, then bash.exe on PATH, else fails with a message that
+// ends with hint, the third way to get a shell. exists reports whether a path
+// exists.
 func ResolveShell(custom string, exists func(string) bool, hint string) (Shell, error) {
+	return shellHost{
+		windows:      runtime.GOOS == "windows",
+		exists:       exists,
+		lookPath:     exec.LookPath,
+		gitShellPath: gitShellPath,
+	}.resolve(custom, hint)
+}
+
+// shellHost is what ResolveShell asks the machine, replaced in tests.
+type shellHost struct {
+	windows  bool
+	exists   func(string) bool
+	lookPath func(string) (string, error)
+	// gitShellPath is what `git var GIT_SHELL_PATH` prints, "" when it fails.
+	gitShellPath func(git string) string
+}
+
+func (h shellHost) onPath(executable string) string {
+	if p, err := h.lookPath(executable); err == nil {
+		return p
+	}
+	return ""
+}
+
+func (h shellHost) resolve(custom, hint string) (Shell, error) {
 	if custom != "" {
-		if exists(custom) {
-			return BashShell(custom), nil
+		if h.exists(custom) {
+			return bashShell(custom, h.windows), nil
 		}
 		return Shell{}, fmt.Errorf("%w: %s", ErrCustomShellMissing, custom)
 	}
-	if runtime.GOOS == "windows" {
+	if h.windows {
 		var candidates []string
 		if pf := os.Getenv("ProgramFiles"); pf != "" {
 			candidates = append(candidates, pf+`\Git\bin\bash.exe`)
@@ -140,12 +240,17 @@ func ResolveShell(custom string, exists func(string) bool, hint string) (Shell, 
 			candidates = append(candidates, pf86+`\Git\bin\bash.exe`)
 		}
 		for _, p := range candidates {
-			if exists(p) {
-				return BashShell(p), nil
+			if h.exists(p) {
+				return bashShell(p, true), nil
 			}
 		}
-		if p, err := exec.LookPath("bash.exe"); err == nil && p != "" {
-			return BashShell(p), nil
+		// Before the generic lookup, which usually finds the WSL launcher in
+		// System32 first.
+		if p := h.gitBash(); p != "" {
+			return bashShell(p, true), nil
+		}
+		if p := h.onPath("bash.exe"); p != "" {
+			return bashShell(p, true), nil
 		}
 		var b strings.Builder
 		b.WriteString("No bash shell found. Options:\n")
@@ -159,15 +264,83 @@ func ResolveShell(custom string, exists func(string) bool, hint string) (Shell, 
 			}
 			b.WriteString("  " + p)
 		}
+		b.WriteString("\n  the Git for Windows installation of git.exe on PATH")
 		return Shell{}, errors.New(b.String())
 	}
-	if exists("/bin/bash") {
-		return BashShell("/bin/bash"), nil
+	if h.exists("/bin/bash") {
+		return bashShell("/bin/bash", false), nil
 	}
-	if p, err := exec.LookPath("bash"); err == nil && p != "" {
-		return BashShell(p), nil
+	if p := h.onPath("bash"); p != "" {
+		return bashShell(p, false), nil
 	}
 	return Shell{Path: "sh", Args: []string{"-c"}}, nil
+}
+
+// gitForWindowsShell is where Git for Windows keeps the shell it reports,
+// under its installation directory.
+const gitForWindowsShell = `\usr\bin\sh.exe`
+
+// gitBash is Git Bash of the Git for Windows installation whose git.exe is on
+// PATH, or "" (pi findGitBashOfGitOnPath, e8ee3888, #12408). Git itself says
+// where it is installed (Git 2.47 and later), so any install directory and
+// any PATH layout works. The answer is the <root>\bin\bash.exe launcher, not
+// the shell Git reports: the launcher sets up MSYSTEM and PATH, without which
+// usr\bin\bash.exe cannot find tools like ls.
+func (h shellHost) gitBash() string {
+	git := h.onPath("git.exe")
+	if git == "" {
+		return ""
+	}
+	shell := WinNormalize(strings.TrimSpace(h.gitShellPath(git)))
+	if len(shell) < len(gitForWindowsShell) {
+		return ""
+	}
+	root := shell[:len(shell)-len(gitForWindowsShell)]
+	if !strings.EqualFold(shell[len(root):], gitForWindowsShell) {
+		return ""
+	}
+	if bash := WinJoin(root+`\`, "bin", "bash.exe"); h.exists(bash) {
+		return bash
+	}
+	return ""
+}
+
+func gitShellPath(git string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, git, "var", "GIT_SHELL_PATH").Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+// CacheShell wraps a shell lookup so that on Windows it runs again only when
+// the shell it found is gone (pi cacheShellConfig, f710a8ba, #13103): the
+// lookup may start git, checking the file does not. A failed lookup is not
+// kept. Elsewhere the lookup is one check already and stays as it is.
+func CacheShell(resolve func() (Shell, error), exists func(string) bool) func() (Shell, error) {
+	return cacheShell(resolve, exists, runtime.GOOS == "windows")
+}
+
+func cacheShell(resolve func() (Shell, error), exists func(string) bool, windows bool) func() (Shell, error) {
+	if !windows {
+		return resolve
+	}
+	var mu sync.Mutex
+	var cached *Shell
+	return func() (Shell, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if cached == nil || !exists(cached.Path) {
+			s, err := resolve()
+			if err != nil {
+				return Shell{}, err
+			}
+			cached = &s
+		}
+		return *cached, nil
+	}
 }
 
 // TaskkillPath resolves Windows' taskkill.exe by absolute path so killing a

@@ -108,6 +108,30 @@ func TestReplacesRatherThanInheritsTheEnvironment(t *testing.T) {
 	equal(t, output, "::explicit", "output")
 }
 
+// Beyond pi: an environment that is replaced by nothing is empty, not the
+// host's.
+func TestReplacesTheEnvironmentWithAnEmptyOne(t *testing.T) {
+	requireBash(t)
+	t.Setenv("PI_NODE_ENV_INHERITED_TEST", "host")
+	inherit := false
+	_, output, err := collect(env.NewLocal(tempDir(t)), ctx, `printf '%s' "${PI_NODE_ENV_INHERITED_TEST-unset}"`, &env.ExecOptions{InheritEnv: &inherit})
+	noErr(t, err)
+	equal(t, output, "unset", "output")
+}
+
+// #12340 (upstream 4b9d057f): Git Bash cuts quoted arguments after about 8 KB
+// and splits unquoted ones at newlines, so it gets the command in an
+// environment variable the command does not see.
+func TestRunsLongCommandsInFull(t *testing.T) {
+	requireBash(t)
+	inherit := false
+	script := "printf 'START\\n'; # " + strings.Repeat("a ", 10_000) + "\ntrue\nprintf '%s\\n' \"${PI_BASH_COMMAND-unset}\" DONE"
+	result, output, err := collect(env.NewLocal(tempDir(t)), ctx, script, &env.ExecOptions{InheritEnv: &inherit})
+	noErr(t, err)
+	equal(t, output, "START\nunset\nDONE\n", "output")
+	equal(t, result.ExitCode, 0, "exit code")
+}
+
 func stringPtr(s string) *string { return &s }
 
 // pi#9490 (upstream 61060ddf): legacy WSL detection must also handle a custom

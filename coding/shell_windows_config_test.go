@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/proc"
 )
 
 // Ported from pi packages/coding-agent/test/windows-shell-config.test.ts and
@@ -32,13 +34,9 @@ func TestLegacyWslBashUnderSystemRoot(t *testing.T) {
 	} {
 		t.Run(c.shell, func(t *testing.T) {
 			setSystemRoot(t, c.systemRoot)
-			shell, args, stdin := getBashShellConfig(c.shell)
-			want := []string{"-c"}
-			if c.stdin {
-				want = []string{"-s"}
-			}
-			if shell != c.shell || !slices.Equal(args, want) || stdin != c.stdin {
-				t.Fatalf("getBashShellConfig(%q) = %q %v %v, want args %v stdin %v", c.shell, shell, args, stdin, want, c.stdin)
+			shell := getBashShellConfig(c.shell)
+			if shell.Path != c.shell || (shell.Transport == proc.Stdin) != c.stdin || slices.Equal(shell.Args, []string{"-s"}) != c.stdin {
+				t.Fatalf("getBashShellConfig(%q) = %+v, want stdin %v", c.shell, shell, c.stdin)
 			}
 		})
 	}
@@ -104,13 +102,13 @@ func TestPowerShellConfigFindsShellsOutsidePathWithoutAssumingADrive(t *testing.
 			powerShellHost{existing: []string{windowsPowerShell}}, windowsPowerShell},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			shell, args, stdin, err := powerShellConfig(c.host.lookPath, c.host.exists, c.host.getenv)
-			if err != nil || shell != c.want || !slices.Equal(args, powershellArgs) || stdin {
-				t.Fatalf("powerShellConfig = %q %v %v %v, want %q", shell, args, stdin, err, c.want)
+			shell, err := powerShellConfig(c.host.lookPath, c.host.exists, c.host.getenv)
+			if err != nil || shell.Path != c.want || !slices.Equal(shell.Args, powershellArgs) || shell.Transport != proc.Argv {
+				t.Fatalf("powerShellConfig = %+v %v, want %q", shell, err, c.want)
 			}
 		})
 	}
-	_, _, _, err := powerShellConfig(powerShellHost{}.lookPath, powerShellHost{}.exists, powerShellHost{}.getenv)
+	_, err := powerShellConfig(powerShellHost{}.lookPath, powerShellHost{}.exists, powerShellHost{}.getenv)
 	if err == nil || !strings.Contains(err.Error(), "No PowerShell executable found") {
 		t.Fatalf("no installation: %v", err)
 	}

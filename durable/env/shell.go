@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
@@ -179,7 +178,8 @@ func fileExists(path string) bool {
 // environ is pi's getShellEnv.
 func (l *Local) environ(options *ExecOptions) []string {
 	if options.InheritEnv != nil && !*options.InheritEnv {
-		var env []string
+		// Never nil, which exec takes for the inherited environment.
+		env := []string{}
 		for k, v := range options.Env {
 			env = append(env, k+"="+v)
 		}
@@ -217,22 +217,19 @@ func (l *Local) Exec(ctx context.Context, command Command, options *ExecOptions)
 	}
 	var program string
 	var args []string
-	var stdin string
-	useStdin := false
+	// Argv's program takes nothing beyond its arguments, as the zero Shell.
+	var shell proc.Shell
 	if command.argv || command.Argv != nil {
 		if len(command.Argv) == 0 {
 			return ExecResult{}, &ExecutionError{Code: ExecSpawnError, Message: "Empty argv: no program to run"}
 		}
 		program, args = command.Argv[0], command.Argv[1:]
 	} else {
-		shell, err := proc.ResolveShell(l.shellPath, fileExists, "Configure an explicit shellPath")
-		if err != nil {
+		var err error
+		if shell, err = proc.ResolveShell(l.shellPath, fileExists, "Configure an explicit shellPath"); err != nil {
 			return ExecResult{}, &ExecutionError{Code: ExecShellUnavailable, Message: err.Error(), Cause: err}
 		}
-		program, args = shell.Path, append(append([]string(nil), shell.Args...), command.Script)
-		if shell.Stdin {
-			args, stdin, useStdin = shell.Args, command.Script, true
-		}
+		program, args = shell.Path, shell.CommandArgs(command.Script)
 	}
 	if _, err := os.Stat(cwd); err != nil {
 		return ExecResult{}, &ExecutionError{Code: ExecSpawnError, Message: "Working directory does not exist: " + cwd + "\nCannot execute bash commands.", Cause: err}
@@ -241,9 +238,7 @@ func (l *Local) Exec(ctx context.Context, command Command, options *ExecOptions)
 	cmd := exec.Command(program, args...)
 	cmd.Dir = cwd
 	cmd.Env = l.environ(options)
-	if useStdin {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
+	shell.Deliver(cmd, command.Script)
 	proc.SetProcessGroup(cmd)
 	// Pipes of our own rather than StdoutPipe: Wait closes those once the
 	// process exits, and a descendant holding the stdio would lose output.

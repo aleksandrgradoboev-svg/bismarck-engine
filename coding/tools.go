@@ -711,13 +711,14 @@ type shellToolConfig struct {
 	name           string
 	shellName      string
 	tempFilePrefix string
-	// commandPrefix is prepended verbatim to every command before it reaches the
-	// shell. pi applies it inside the operations wrapper, ahead of any
-	// spawn-hook prefix (powershell.ts createLocalPowerShellOperations).
+	// commandPrefix is prepended verbatim to every command, for a host's
+	// operations as for the local ones.
 	commandPrefix string
-	// resolveShell resolves the shell binary, its args, and whether the command
-	// must be delivered on stdin rather than appended to argv.
-	resolveShell func() (shell string, args []string, useStdin bool, err error)
+	// resolveShell finds the shell the local operations run.
+	resolveShell func() (proc.Shell, error)
+	// prepareLocal changes a command, with its prefix, and its environment
+	// just before the local operations run it in shell; nil changes nothing.
+	prepareLocal func(shell proc.Shell, command string, env []string) (string, []string)
 }
 
 // utf8OutputPrefix opts PowerShell's console into UTF-8 so non-ASCII output
@@ -742,6 +743,42 @@ var powershellShellConfig = shellToolConfig{
 	tempFilePrefix: "pi-powershell",
 	commandPrefix:  utf8OutputPrefix,
 	resolveShell:   getPowerShellConfig,
+	prepareLocal:   preparePowerShell,
+}
+
+// windowsPowerShellExitSuffix makes Windows PowerShell 5.1 report the exit
+// codes PowerShell 7 reports (pi WINDOWS_POWERSHELL_EXIT_SUFFIX, c9dd2c53,
+// #8842). 5.1 turns redirected native stderr into error records and sets $? to
+// false, so `git push 2>&1 | Select-Object -Last 3` exits 1 although git
+// exited 0. The suffix exits 0 when the last failure is only such a record and
+// the native command exited 0, and otherwise keeps the rule of -Command: 0
+// when the last statement succeeded, 1 when it failed. The lone `;` keeps an
+// unfinished last statement, such as `Get-ChildItem |`, a parse error instead
+// of continuing into the suffix and running.
+const windowsPowerShellExitSuffix = "\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and (\"$($Error[0].FullyQualifiedErrorId)\" -like \"NativeCommandError*\")) { exit 0 }\nexit 1"
+
+// preparePowerShell is what pi's createLocalPowerShellOperations adds to a
+// command: the exit suffix for Windows PowerShell, and telemetry off unless
+// the environment sets it, since pwsh spends about 25 ms of every start on it
+// (e89292e2, #13102).
+func preparePowerShell(shell proc.Shell, command string, env []string) (string, []string) {
+	path := strings.ToLower(proc.WinNormalize(shell.Path))
+	// A final backtick would continue the command's last line into the
+	// suffix, so such a command stays as it is.
+	if path[strings.LastIndex(path, `\`)+1:] == "powershell.exe" && !strings.HasSuffix(command, "`") {
+		command += windowsPowerShellExitSuffix
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	const optOut = "POWERSHELL_TELEMETRY_OPTOUT"
+	if !slices.ContainsFunc(env, func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return strings.EqualFold(name, optOut)
+	}) {
+		env = append(slices.Clone(env), optOut+"=1")
+	}
+	return command, env
 }
 
 func bashTool(cwd string, sessionEnv sessionEnvFn) agent.AgentTool {
@@ -808,17 +845,7 @@ func shellToolOps(cwd string, config shellToolConfig, sessionEnv sessionEnvFn, c
 				Env:            bashCommandEnv(sessionEnv),
 			})
 
-			snap, err := u.finish()
-			if err != nil {
-				// D90: pi's finishOutput awaits closeTempFile before it looks at
-				// the command's fate, so a temp file that failed replaces an
-				// abort or a timeout too. pi fails the call only when the error
-				// comes after closeTempFile attached its listener; before that,
-				// its write stream's unhandled error crashes the process or leaves
-				// the call waiting. The port always fails the call, with the cause
-				// and how to fix it.
-				return agent.AgentToolResult{}, fmt.Errorf("could not save the full command output: %w; point TMPDIR (TMP on Windows) at a writable directory with free space", err)
-			}
+			snap := u.finish()
 			formatOutput := func(emptyText string) (string, map[string]any) {
 				text := snap.content
 				if text == "" {
@@ -826,18 +853,23 @@ func shellToolOps(cwd string, config shellToolConfig, sessionEnv sessionEnvFn, c
 				}
 				var details map[string]any
 				if snap.truncation.Truncated {
-					details = map[string]any{"truncation": snap.truncation, "fullOutputPath": snap.fullOutputPath}
+					details = map[string]any{"truncation": snap.truncation}
+					snap.addFileDetails(details)
 					tr := snap.truncation
+					fullOutput := "Full output: " + snap.fullOutputPath
+					if snap.fullOutputError != "" {
+						fullOutput = "Could not save the full output: " + snap.fullOutputError
+					}
 					startLine := tr.TotalLines - tr.OutputLines + 1
 					endLine := tr.TotalLines
 					if tr.LastLinePartial {
 						lastLineSize := FormatSize(u.acc.getLastLineBytes())
-						text += fmt.Sprintf("\n\n[Showing last %s of line %d (line is %s). Full output: %s]",
-							FormatSize(tr.OutputBytes), endLine, lastLineSize, snap.fullOutputPath)
+						text += fmt.Sprintf("\n\n[Showing last %s of line %d (line is %s). %s]",
+							FormatSize(tr.OutputBytes), startLine, lastLineSize, fullOutput)
 					} else if tr.TruncatedBy == "lines" {
-						text += fmt.Sprintf("\n\n[Showing lines %d-%d of %d. Full output: %s]", startLine, endLine, tr.TotalLines, snap.fullOutputPath)
+						text += fmt.Sprintf("\n\n[Showing lines %d-%d of %d. %s]", startLine, endLine, tr.TotalLines, fullOutput)
 					} else {
-						text += fmt.Sprintf("\n\n[Showing lines %d-%d of %d (%s limit). Full output: %s]", startLine, endLine, tr.TotalLines, FormatSize(DefaultMaxBytes), snap.fullOutputPath)
+						text += fmt.Sprintf("\n\n[Showing lines %d-%d of %d (%s limit). %s]", startLine, endLine, tr.TotalLines, FormatSize(DefaultMaxBytes), fullOutput)
 					}
 				}
 				return text, details
@@ -860,7 +892,14 @@ func shellToolOps(cwd string, config shellToolConfig, sessionEnv sessionEnvFn, c
 					text, _ := formatOutput("")
 					// pi prints the raw timeout value (`timeout:${timeout}`), so 0.5
 					// renders "0.5" and 2 renders "2".
-					return agent.AgentToolResult{}, fmt.Errorf("%s", appendStatus(text, fmt.Sprintf("Command timed out after %s seconds", strconv.FormatFloat(timeoutErr.Seconds, 'g', -1, 64))))
+					status := fmt.Sprintf("Command timed out after %s seconds", strconv.FormatFloat(timeoutErr.Seconds, 'g', -1, 64))
+					if exit := timeoutErr.ShellExit; exit != nil {
+						// Both facts matter: the command's real result, and that its
+						// background processes were still writing (06aa6563, #11613).
+						status += fmt.Sprintf(". The shell exited with code %d after %s seconds, but background processes it started kept writing output until the timeout.",
+							exit.Code, strconv.FormatFloat(exit.AfterSeconds, 'g', -1, 64))
+					}
+					return agent.AgentToolResult{}, fmt.Errorf("%s", appendStatus(text, status))
 				}
 				return agent.AgentToolResult{}, execErr
 			}
@@ -889,7 +928,7 @@ func shellToolOps(cwd string, config shellToolConfig, sessionEnv sessionEnvFn, c
 				WallTimeSeconds: wallTimeSeconds,
 			}
 			if fullTruncated {
-				structured.FullOutputPath = snap.fullOutputPath
+				structured.FullOutputPath, structured.FullOutputError = snap.fullOutputPath, snap.fullOutputError
 			}
 			// Upstream 8562bcf66: a non-zero exit is an error result, not a
 			// thrown error, so it keeps its details and structured content. pi's
@@ -922,7 +961,10 @@ type BashToolOutput struct {
 	Truncated bool `json:"truncated"`
 	// FullOutputPath is the temp file with the full output, set only when
 	// Output is truncated.
-	FullOutputPath  string  `json:"full_output_path,omitempty"`
+	FullOutputPath string `json:"full_output_path,omitempty"`
+	// FullOutputError is why the full output could not be saved, set only
+	// when Output is truncated.
+	FullOutputError string  `json:"full_output_error,omitempty"`
 	ExitCode        int     `json:"exit_code"`
 	WallTimeSeconds float64 `json:"wall_time_seconds"`
 }
@@ -940,6 +982,7 @@ func bashOutputSchema() *ai.Schema {
 		ai.Prop("output", ai.String("Combined stdout and stderr, possibly truncated")),
 		ai.Prop("truncated", ai.Boolean()),
 		ai.Opt("full_output_path", ai.String("Full output, when truncated")),
+		ai.Opt("full_output_error", ai.String("Why the full output could not be saved, when truncated and saving failed")),
 		ai.Prop("exit_code", ai.Number()),
 		ai.Prop("wall_time_seconds", ai.Number()),
 	)
@@ -962,16 +1005,25 @@ const bashUpdateThrottle = 100 * time.Millisecond
 // reading while a quiet held-open handle still releases after the grace elapses.
 const bashExitStdioGrace = 100 * time.Millisecond
 
+// bashKilledDrainLimit is how long output is still read after an abort or a
+// timeout, whatever keeps writing it.
+const bashKilledDrainLimit = time.Second
+
 // runBashCommand starts cmd with stdout+stderr merged onto a single pipe (2>&1
 // interleaving, like pi's shared onData handler), streams the merged output into
 // u, and waits for the process. After exit it drains the pipe on a re-arming
 // idle grace rather than a fixed deadline so output a detached descendant writes
-// past exit is captured (port of 3fa40956). It returns the same error cmd.Wait
-// would: nil or *exec.ExitError on a non-zero/​signalled exit.
-func runBashCommand(cmd *exec.Cmd, w io.Writer) error {
+// past exit is captured (port of 3fa40956). ctx is the one cmd was made with:
+// exec stops watching it once the process exits, so when it ends while a
+// background process still writes, the drain kills the process group here.
+//
+// exited is how long the process ran if it exited before ctx ended, else nil.
+// err is what cmd.Wait returned: nil, or *exec.ExitError on a non-zero or
+// signalled exit.
+func runBashCommand(ctx context.Context, cmd *exec.Cmd, w io.Writer) (exited *time.Duration, err error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Same *os.File on both keeps the child on one pipe so stderr interleaves
 	// with stdout in write order.
@@ -980,8 +1032,9 @@ func runBashCommand(cmd *exec.Cmd, w io.Writer) error {
 	if err := cmd.Start(); err != nil {
 		pw.Close()
 		pr.Close()
-		return err
+		return nil, err
 	}
+	startedAt := time.Now()
 	// The parent must drop its write end or pr never sees EOF.
 	pw.Close()
 
@@ -1015,11 +1068,17 @@ func runBashCommand(cmd *exec.Cmd, w io.Writer) error {
 	}()
 
 	waitErr := cmd.Wait()
+	if ctx.Err() == nil {
+		ran := time.Since(startedAt)
+		exited = &ran
+	}
 
 	// Process has exited. Drain any output still arriving, re-arming the idle
 	// grace per chunk; release on idle-grace OR pipe EOF (reader done).
 	timer := time.NewTimer(bashExitStdioGrace)
 	defer timer.Stop()
+	done := ctx.Done()
+	var giveUp <-chan time.Time
 drain:
 	for {
 		select {
@@ -1039,6 +1098,18 @@ drain:
 				continue
 			}
 			break drain
+		case <-done:
+			// The group outlives its leader on Unix, and killing it ends the
+			// output. Windows cannot find the processes any more, and one that
+			// left the group is not killed either; pi goes on reading those
+			// until they pause, here the call ends.
+			done = nil
+			if exited != nil {
+				proc.KillExitedGroup(cmd)
+			}
+			giveUp = time.After(bashKilledDrainLimit)
+		case <-giveUp:
+			break drain
 		}
 	}
 	// Stop tracking the (possibly still-open) inherited handle and unblock the
@@ -1046,7 +1117,7 @@ drain:
 	// double-counted.
 	pr.Close()
 	<-readDone
-	return waitErr
+	return exited, waitErr
 }
 
 func argFloat(params map[string]any, key string) (float64, bool) {
@@ -1061,26 +1132,18 @@ func argFloat(params map[string]any, key string) (float64, bool) {
 
 // getShellConfig ports pi's getShellConfig (shell.ts:57-110). pi never uses
 // $SHELL or cmd: Unix resolves /bin/bash, then bash on PATH, then sh; Windows
-// resolves Git Bash in known locations, then bash.exe on PATH, else errors.
+// resolves Git Bash in known locations, then Git Bash of the git on PATH, then
+// bash.exe on PATH, else errors.
 var shellExists = pathExistsFS
 
 // isLegacyWslBashPath is pi's isLegacyWslBashPath (proc).
 func isLegacyWslBashPath(path string) bool { return proc.IsLegacyWSLBashPath(path) }
 
 // getBashShellConfig is pi's getBashShellConfig (proc).
-func getBashShellConfig(shell string) (string, []string, bool) {
-	s := proc.BashShell(shell)
-	return s.Path, s.Args, s.Stdin
-}
+func getBashShellConfig(shell string) proc.Shell { return proc.BashShell(shell) }
 
-// getShellConfig returns the shell, its args, and whether the command must be
-// delivered on stdin (legacy WSL bash) rather than appended to argv.
-func getShellConfig() (shell string, args []string, useStdin bool, err error) {
-	s, err := proc.ResolveShell("", shellExists, "Set shellPath in settings.json")
-	if err != nil {
-		return "", nil, false, err
-	}
-	return s.Path, s.Args, s.Stdin, nil
+func getShellConfig() (proc.Shell, error) {
+	return proc.ResolveShell("", shellExists, "Set shellPath in settings.json")
 }
 
 // powershellArgs ports pi's POWERSHELL_ARGS (shell.ts, upstream 80e62761f):
@@ -1092,9 +1155,9 @@ var powershellArgs = []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy
 // PowerShell 7 (pwsh) over Windows PowerShell. pi throws on both failures; the
 // Go shell resolvers report failure as an error, which the tool surfaces to the
 // model verbatim, so the strings are byte-exact.
-func getPowerShellConfig() (shell string, args []string, useStdin bool, err error) {
+func getPowerShellConfig() (proc.Shell, error) {
 	if runtime.GOOS != "windows" {
-		return "", nil, false, errors.New("The powershell tool is only available on Windows.")
+		return proc.Shell{}, errors.New("The powershell tool is only available on Windows.")
 	}
 	return powerShellConfig(exec.LookPath, shellExists, os.Getenv)
 }
@@ -1103,7 +1166,7 @@ func getPowerShellConfig() (shell string, args []string, useStdin bool, err erro
 // pi#9490), on any OS for its tests: PowerShell 7 on PATH, then under
 // ProgramFiles, then Windows PowerShell on PATH, then under SystemRoot.
 // Installation directories may be on any drive and need not be on PATH.
-func powerShellConfig(lookPath func(string) (string, error), exists func(string) bool, getenv func(string) string) (string, []string, bool, error) {
+func powerShellConfig(lookPath func(string) (string, error), exists func(string) bool, getenv func(string) string) (proc.Shell, error) {
 	onPath := func(executable string) string {
 		if p, err := lookPath(executable); err == nil {
 			return p
@@ -1125,9 +1188,9 @@ func powerShellConfig(lookPath func(string) (string, error), exists func(string)
 		}
 	}
 	if shell == "" {
-		return "", nil, false, errors.New("No PowerShell executable found. Install PowerShell or add powershell.exe/pwsh.exe to PATH.")
+		return proc.Shell{}, errors.New("No PowerShell executable found. Install PowerShell or add powershell.exe/pwsh.exe to PATH.")
 	}
-	return shell, slices.Clone(powershellArgs), false, nil
+	return proc.Shell{Path: shell, Args: slices.Clone(powershellArgs)}, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1135,9 +1198,24 @@ func powerShellConfig(lookPath func(string) (string, error), exists func(string)
 // ---------------------------------------------------------------------------
 
 type outputSnapshot struct {
-	content        string
-	truncation     TruncationResult
-	fullOutputPath string
+	content    string
+	truncation TruncationResult
+	// fullOutputPath is the file with the full output, once it goes to one;
+	// while output streams in, the file is still being written.
+	// fullOutputError is why there is no such file.
+	fullOutputPath  string
+	fullOutputError string
+}
+
+// addFileDetails adds where the full output is, or why it could not be saved,
+// to a result's details (pi outputFileDetails).
+func (s outputSnapshot) addFileDetails(details map[string]any) {
+	switch {
+	case s.fullOutputError != "":
+		details["fullOutputError"] = s.fullOutputError
+	case s.fullOutputPath != "":
+		details["fullOutputPath"] = s.fullOutputPath
+	}
 }
 
 // outputAccumulator incrementally tracks streaming output with bounded memory:
@@ -1159,14 +1237,12 @@ type outputAccumulator struct {
 	completedLines        int
 	totalLines            int
 	currentLineBytes      int
+	currentLineHasText    bool
+	lastTextLineBytes     int
 	hasOpenLine           bool
 	finished              bool
 
-	tempFilePath string
-	tempFile     *os.File
-	// tempFileErr is the first error creating, writing or closing the temp
-	// file. Nothing is written after it, and closeTempFile returns it.
-	tempFileErr error
+	tempFile *outputFile // nil until the output needs one
 }
 
 func newOutputAccumulator(maxLines, maxBytes int, prefix string) *outputAccumulator {
@@ -1200,7 +1276,7 @@ func (a *outputAccumulator) append(data []byte) {
 	a.appendDecodedText(a.decoder.Decode(data))
 	if a.tempFile != nil || a.shouldUseTempFile() {
 		a.ensureTempFile()
-		a.writeTempFile(data)
+		a.tempFile.write(data)
 	} else {
 		// Copy: os/exec reuses the write buffer.
 		a.rawChunks = append(a.rawChunks, append([]byte(nil), data...))
@@ -1230,16 +1306,18 @@ func (a *outputAccumulator) appendDecodedText(text string) {
 		a.trimTail()
 	}
 
-	newlines := strings.Count(text, "\n")
-	if newlines == 0 {
-		a.currentLineBytes += len(text)
-		a.hasOpenLine = true
-	} else {
-		a.completedLines += newlines
-		tailLen := len(text) - strings.LastIndexByte(text, '\n') - 1
-		a.currentLineBytes = tailLen
-		a.hasOpenLine = tailLen > 0
+	for i, part := range strings.Split(text, "\n") {
+		if i > 0 {
+			a.completedLines++
+			a.currentLineBytes, a.currentLineHasText = 0, false
+		}
+		a.currentLineBytes += len(part)
+		a.currentLineHasText = a.currentLineHasText || isNotBlankLine(part)
+		if a.currentLineHasText {
+			a.lastTextLineBytes = a.currentLineBytes
+		}
 	}
+	a.hasOpenLine = a.currentLineBytes > 0
 	a.totalLines = a.completedLines
 	if a.hasOpenLine {
 		a.totalLines++
@@ -1260,6 +1338,18 @@ func (a *outputAccumulator) trimTail() {
 	a.tail = append([]byte(nil), a.tail[start:]...)
 }
 
+// retainedText is the retained tail, for display and as readFullOutput's
+// fallback (pi getRetainedText). Clipping drops the tail's partial first line.
+// When the tail is only the end of one over-long line, with or without blank
+// lines after it, nothing is left, so it keeps the end of that line (upstream
+// 935f0ac0, 9e960921, #12062, #12350).
+func (a *outputAccumulator) retainedText() string {
+	if clipped := a.snapshotText(); jstext.Trim(clipped) != "" {
+		return clipped
+	}
+	return string(a.tail)
+}
+
 func (a *outputAccumulator) snapshotText() string {
 	if a.tailStartsAtLineBound {
 		return string(a.tail)
@@ -1271,7 +1361,7 @@ func (a *outputAccumulator) snapshotText() string {
 }
 
 func (a *outputAccumulator) snapshot(persistIfTruncated bool) outputSnapshot {
-	tr := TruncateTail(a.snapshotText(), a.maxLines, a.maxBytes)
+	tr := TruncateTail(a.retainedText(), a.maxLines, a.maxBytes)
 	truncated := a.totalLines > a.maxLines || a.totalDecodedBytes > a.maxBytes
 	truncatedBy := ""
 	if truncated {
@@ -1294,20 +1384,18 @@ func (a *outputAccumulator) snapshot(persistIfTruncated bool) outputSnapshot {
 	if persistIfTruncated && truncated {
 		a.ensureTempFile()
 	}
-	return outputSnapshot{content: tr.Content, truncation: tr, fullOutputPath: a.tempFilePath}
+	snap := outputSnapshot{content: tr.Content, truncation: tr}
+	if a.tempFile != nil {
+		snap.fullOutputPath, snap.fullOutputError = a.tempFile.result()
+	}
+	return snap
 }
 
-// closeTempFile closes the temp file and returns the first error creating,
-// writing or closing it, as pi's closeTempFile rejects with its write stream's
-// error.
-func (a *outputAccumulator) closeTempFile() error {
+// closeTempFile closes the temp file. A failure shows in later snapshots.
+func (a *outputAccumulator) closeTempFile() {
 	if a.tempFile != nil {
-		if err := a.tempFile.Close(); err != nil && a.tempFileErr == nil {
-			a.tempFileErr = err
-		}
-		a.tempFile = nil
+		a.tempFile.close()
 	}
-	return a.tempFileErr
 }
 
 // readFullOutput is the complete output, for callers that can take more than
@@ -1316,12 +1404,19 @@ func (a *outputAccumulator) closeTempFile() error {
 // first and last maxBytes/2 bytes around an omission marker. Each part is
 // decoded as pi's TextDecoder decodes it: the head in stream mode, so a
 // character the cut splits is dropped, and the tail after the continuation
-// bytes the cut left at its start.
+// bytes the cut left at its start. When the file could not be saved, only the
+// retained tail is left: up to its last maxBytes bytes, behind the same marker
+// when output is missing.
 func (a *outputAccumulator) readFullOutput(maxBytes int) (content string, truncated bool, err error) {
-	if a.tempFilePath == "" {
+	if a.tempFile == nil {
 		return jstext.DecodeText(bytes.Join(a.rawChunks, nil)), false, nil
 	}
-	f, err := os.Open(a.tempFilePath)
+	path, failure := a.tempFile.result()
+	if failure != "" {
+		content, truncated = a.readRetainedOutput(maxBytes)
+		return content, truncated, nil
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return "", false, err
 	}
@@ -1358,39 +1453,35 @@ func (a *outputAccumulator) readFullOutput(maxBytes int) (content string, trunca
 		headDecoder.Decode(head), omitted, jstext.DecodeText(tail[tailStart:])), true, nil
 }
 
-func (a *outputAccumulator) getLastLineBytes() int { return a.currentLineBytes }
+// readRetainedOutput is the retained tail within maxBytes, marked as truncated
+// only when output is missing (pi readRetainedOutput, 8209929f).
+func (a *outputAccumulator) readRetainedOutput(maxBytes int) (string, bool) {
+	tail := truncateStringToBytesFromEnd(a.retainedText(), maxBytes)
+	omitted := a.totalDecodedBytes - len(tail)
+	if omitted == 0 {
+		return tail, false
+	}
+	return fmt.Sprintf("[... %d bytes omitted ...]\n\n%s", omitted, tail), true
+}
+
+// getLastLineBytes is the size of the line a partial last line was cut from:
+// the last one with text, since blank lines may follow it. pi gives the bytes
+// after the last newline instead, which is 0B for output that ends with one.
+func (a *outputAccumulator) getLastLineBytes() int { return a.lastTextLineBytes }
 
 func (a *outputAccumulator) shouldUseTempFile() bool {
 	return a.totalRawBytes > a.maxBytes || a.totalDecodedBytes > a.maxBytes || a.totalLines > a.maxLines
 }
 
 func (a *outputAccumulator) ensureTempFile() {
-	if a.tempFilePath != "" {
+	if a.tempFile != nil {
 		return
 	}
-	// pi createOutputFileStream (d677d0ee): `${prefix}-${16 hex chars}.log`
-	// in the OS temp dir, readable only by the user and created exclusively.
-	path, f, err := createOutputFile(a.prefix, ".log")
-	a.tempFilePath = path
-	if err != nil {
-		a.tempFileErr = err
-		return
-	}
-	a.tempFile = f
+	a.tempFile = openOutputFile(a.prefix, ".log")
 	for _, chunk := range a.rawChunks {
-		a.writeTempFile(chunk)
+		a.tempFile.write(chunk)
 	}
 	a.rawChunks = nil
-}
-
-// writeTempFile writes data to the temp file until a write fails.
-func (a *outputAccumulator) writeTempFile(data []byte) {
-	if a.tempFile == nil || a.tempFileErr != nil {
-		return
-	}
-	if _, err := a.tempFile.Write(data); err != nil {
-		a.tempFileErr = err
-	}
 }
 
 // bashUpdater throttles partial onUpdate emits (leading + trailing edge) and
@@ -1428,9 +1519,7 @@ func (u *bashUpdater) emitLocked() {
 	if snap.truncation.Truncated {
 		details["truncation"] = snap.truncation
 	}
-	if snap.fullOutputPath != "" {
-		details["fullOutputPath"] = snap.fullOutputPath
-	}
+	snap.addFileDetails(details)
 	u.onUpdate(agent.AgentToolResult{Content: ai.ContentList{ai.TextContent{Text: snap.content}}, Details: details})
 }
 
@@ -1464,15 +1553,15 @@ func (u *bashUpdater) clearTimerLocked() {
 
 // finish flushes the trailing-edge update, finalizes the accumulator, and
 // returns the final snapshot (port of bash.ts finishOutput).
-func (u *bashUpdater) finish() (outputSnapshot, error) {
+func (u *bashUpdater) finish() outputSnapshot {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.acc.finish()
 	u.clearTimerLocked()
 	u.emitLocked()
-	snap := u.acc.snapshot(true)
-	err := u.acc.closeTempFile()
-	return snap, err
+	// Where the output is saved is final only after closing, which can fail.
+	u.acc.closeTempFile()
+	return u.acc.snapshot(true)
 }
 
 // ---------------------------------------------------------------------------

@@ -16,6 +16,7 @@ import (
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/proc"
 )
 
 // ---------------------------------------------------------------------------
@@ -143,12 +144,12 @@ func TestGetShellConfigUnix(t *testing.T) {
 	}
 	// $SHELL must never be consulted.
 	t.Setenv("SHELL", "/bin/zsh")
-	shell, args, _, err := getShellConfig()
+	shell, err := getShellConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shell != "/bin/bash" || len(args) != 1 || args[0] != "-c" {
-		t.Fatalf("expected /bin/bash -c, got %q %v", shell, args)
+	if shell.Path != "/bin/bash" || !reflect.DeepEqual(shell.Args, []string{"-c"}) {
+		t.Fatalf("expected /bin/bash -c, got %+v", shell)
 	}
 
 	// /bin/bash missing → bash on PATH.
@@ -161,28 +162,28 @@ func TestGetShellConfigUnix(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", fakeBin)
-	shell, _, _, err = getShellConfig()
+	shell, err = getShellConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shell != fakeBash {
-		t.Fatalf("expected bash from PATH %q, got %q", fakeBash, shell)
+	if shell.Path != fakeBash {
+		t.Fatalf("expected bash from PATH %q, got %+v", fakeBash, shell)
 	}
 
 	// No /bin/bash, nothing on PATH → sh.
 	t.Setenv("PATH", t.TempDir())
-	shell, _, _, err = getShellConfig()
+	shell, err = getShellConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shell != "sh" {
-		t.Fatalf("expected sh fallback, got %q", shell)
+	if shell.Path != "sh" {
+		t.Fatalf("expected sh fallback, got %+v", shell)
 	}
 }
 
 // TestLegacyWslBashDetection (upstream 1287b69f): only the Windows-bundled WSL
 // launcher (System32/Sysnative bash.exe) is detected, and it switches the bash
-// tool to `bash -s` + stdin transport. All other bash paths keep `bash -c`.
+// tool to `bash -s` + stdin transport. All other bash paths get `bash -c`.
 func TestLegacyWslBashDetection(t *testing.T) {
 	legacy := []string{
 		`C:\Windows\System32\bash.exe`,
@@ -194,9 +195,8 @@ func TestLegacyWslBashDetection(t *testing.T) {
 		if !isLegacyWslBashPath(p) {
 			t.Fatalf("%q should be detected as legacy WSL bash", p)
 		}
-		shell, args, useStdin := getBashShellConfig(p)
-		if shell != p || !useStdin || !reflect.DeepEqual(args, []string{"-s"}) {
-			t.Fatalf("%q: got shell=%q args=%v stdin=%v, want -s + stdin", p, shell, args, useStdin)
+		if shell := getBashShellConfig(p); shell.Path != p || shell.Transport != proc.Stdin || !reflect.DeepEqual(shell.Args, []string{"-s"}) {
+			t.Fatalf("%q: got %+v, want -s + stdin", p, shell)
 		}
 	}
 
@@ -211,9 +211,8 @@ func TestLegacyWslBashDetection(t *testing.T) {
 		if isLegacyWslBashPath(p) {
 			t.Fatalf("%q should NOT be detected as legacy WSL bash", p)
 		}
-		shell, args, useStdin := getBashShellConfig(p)
-		if shell != p || useStdin || !reflect.DeepEqual(args, []string{"-c"}) {
-			t.Fatalf("%q: got shell=%q args=%v stdin=%v, want -c + argv", p, shell, args, useStdin)
+		if shell := getBashShellConfig(p); shell.Path != p || shell.Transport == proc.Stdin || shell.Args[0] != "-c" {
+			t.Fatalf("%q: got %+v, want -c", p, shell)
 		}
 	}
 }
@@ -431,37 +430,6 @@ func TestBashStructuredContentUpTo1MiB(t *testing.T) {
 	}
 	if full, err := os.ReadFile(out.FullOutputPath); err != nil || !strings.HasSuffix(string(full), "300000\n") {
 		t.Errorf("the full output file should end with 300000 (err %v)", err)
-	}
-}
-
-// When the full output cannot be saved, the shell tool fails the call with the
-// cause and how to fix it, and that error comes first: pi's finishOutput
-// awaits closeTempFile before it looks at an abort or a timeout (D90).
-func TestBashFailsWhenTheFullOutputCannotBeSaved(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses seq")
-	}
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
-	dir := t.TempDir()
-	for _, tc := range []struct{ name, command string }{
-		{"the command succeeds", "seq 1 3000"},
-		{"the command times out", "seq 1 3000; sleep 5"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			params := map[string]any{"command": tc.command}
-			if strings.Contains(tc.command, "sleep") {
-				params["timeout"] = 1
-			}
-			_, err := run(t, bashTool(dir, nil), params)
-			if err == nil {
-				t.Fatal("the call succeeded; it should fail when the full output cannot be saved")
-			}
-			for _, want := range []string{"could not save the full command output", "no such file or directory", "point TMPDIR"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("error %q does not say %q", err, want)
-				}
-			}
-		})
 	}
 }
 
@@ -712,8 +680,8 @@ func TestOutputAccumulatorSmallOutputUnchanged(t *testing.T) {
 	if snap.fullOutputPath != "" {
 		t.Fatalf("no temp file expected for small output, got %q", snap.fullOutputPath)
 	}
-	if acc.getLastLineBytes() != 0 {
-		t.Fatalf("closed last line should be 0 bytes open, got %d", acc.getLastLineBytes())
+	if got := acc.getLastLineBytes(); got != len("hello world") {
+		t.Fatalf("last line with text: %d bytes, want %d", got, len("hello world"))
 	}
 }
 

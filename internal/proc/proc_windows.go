@@ -32,6 +32,10 @@ func KillProcessTree(cmd *exec.Cmd) error {
 // (see proc_unix.go).
 func KillShellProcessTree(cmd *exec.Cmd) error { return KillProcessTree(cmd) }
 
+// KillExitedGroup does nothing on Windows: the children of a process that is
+// gone cannot be found by its id, which may already be another process's.
+func KillExitedGroup(*exec.Cmd) {}
+
 // ExitSignalNumber always reports "no signal" on Windows: a process there
 // ends with an exit code and syscall.WaitStatus carries no signal to read.
 // This is the asymmetry that makes upstream skip its signal regression test

@@ -262,10 +262,12 @@ type programsEnv struct {
 	out       string
 	exitCode  int
 	commands  []env.Command
+	envs      []map[string]string
 }
 
 func (e *programsEnv) Exec(ctx context.Context, command env.Command, options *env.ExecOptions) (env.ExecResult, error) {
 	e.commands = append(e.commands, command)
+	e.envs = append(e.envs, options.Env)
 	if command.Argv == nil || !contains(e.installed, command.Argv[0]) {
 		name := ""
 		if command.Argv != nil {
@@ -301,6 +303,29 @@ func TestPowerShellRunsTheCommandWithPwshAsOneArgumentForcingUTF8Output(t *testi
 		"try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\nWrite-Output 'héllo'")}
 	if !reflect.DeepEqual(e.commands, want) {
 		t.Fatalf("commands = %#v", e.commands)
+	}
+	if want := []map[string]string{{"POWERSHELL_TELEMETRY_OPTOUT": "1"}}; !reflect.DeepEqual(e.envs, want) {
+		t.Fatalf("envs = %v, want telemetry off", e.envs)
+	}
+}
+
+func TestPowerShellKeepsTheTelemetrySettingPrepareChose(t *testing.T) {
+	for _, chosen := range []map[string]string{
+		{"POWERSHELL_TELEMETRY_OPTOUT": "0", "OTHER": "x"},
+		// Beyond pi: Windows compares the names without case.
+		{"PowerShell_Telemetry_OptOut": "0"},
+	} {
+		e := &programsEnv{Local: newEnv(t), installed: []string{"pwsh"}}
+		tool := NewPowerShellTool(PowerShellToolOptions{Prepare: func(_ context.Context, execution *BashExecution, _ harness.ToolExecutionAPI) error {
+			execution.Env = chosen
+			return nil
+		}})
+		if _, _, err := runWithAPI(context.Background(), tool, map[string]any{"command": "1"}, e); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(e.envs, []map[string]string{chosen}) {
+			t.Fatalf("envs = %v, want %v", e.envs, chosen)
+		}
 	}
 }
 

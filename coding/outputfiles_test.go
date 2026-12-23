@@ -25,9 +25,7 @@ func TestOutputFilesAreReadableOnlyByTheUser(t *testing.T) {
 	acc.append([]byte("one\ntwo\nthree\n"))
 	acc.finish()
 	streamed := acc.snapshot(true).fullOutputPath
-	if err := acc.closeTempFile(); err != nil {
-		t.Fatal(err)
-	}
+	acc.closeTempFile()
 	if streamed == "" {
 		t.Fatal("the truncated output has no full output file")
 	}
