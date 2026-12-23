@@ -24,10 +24,10 @@ import (
 )
 
 // openaiStreamCaptureFile is what testdata/openai-stream/capture.mts recorded
-// from pi's source at 2b0a123de and the openai SDK its lockfile pins for pi-ai
-// (7.19.0, nested under packages/ai since ab30693d6): how the
+// from pi's source at bd6ea5c9 and the openai SDK its lockfile pins for pi-ai
+// (7.59.0): how the
 // SDK's stream iterator and pi's two openai adapters read the same SSE bodies.
-const openaiStreamCaptureFile = "testdata/openai-stream/openai-stream-e3bc05e8.json"
+const openaiStreamCaptureFile = "testdata/openai-stream/openai-stream-bd6ea5c9.json"
 
 type openaiStreamOutcome struct {
 	Observed        []string `json:"observed"`
@@ -82,6 +82,10 @@ type openaiStreamRow struct {
 		Aborted        openaiSDKReading `json:"aborted"`
 		ReadFailed     openaiSDKReading `json:"readFailed"`
 		AbortedOnFirst openaiSDKReading `json:"abortedOnFirst"`
+		// Chat is what the chat completions resource's stream yields, where
+		// that differs: every choice given a finish_reason
+		// (normalizeChatCompletionChunk).
+		Chat *openaiSDKReading `json:"chat"`
 	} `json:"sdk"`
 	Completions *openaiStreamOutcome `json:"completions"`
 	Responses   *openaiStreamOutcome `json:"responses"`
@@ -143,8 +147,8 @@ func loadOpenAIStreamCapture(t *testing.T) openaiStreamCapture {
 	if err := json.Unmarshal(data, &c); err != nil {
 		t.Fatalf("%s: %v; rerun capture.mts", openaiStreamCaptureFile, err)
 	}
-	if c.OpenAI != "7.19.0" {
-		t.Fatalf("%s was captured with openai %s; 2b0a123de's package-lock.json locks 7.19.0 for pi-ai", openaiStreamCaptureFile, c.OpenAI)
+	if c.OpenAI != "7.59.0" {
+		t.Fatalf("%s was captured with openai %s; bd6ea5c9's package-lock.json locks 7.59.0", openaiStreamCaptureFile, c.OpenAI)
 	}
 	return c
 }
@@ -405,6 +409,36 @@ func TestOpenAIStreamReadsLikeTheSDK(t *testing.T) {
 				readOpenAIStreamLikeTheSDK(t, nil, reader(row.body(t)), row.SDK.openaiSDKReading, nil, nil)
 			})
 		}
+	}
+}
+
+// Chat completions items reach the observer as the SDK's chat resource yields
+// them (normalizeChatCompletionChunk).
+func TestOpenAIChatStreamReadsLikeTheSDK(t *testing.T) {
+	normalized := 0
+	for name, row := range loadOpenAIStreamCapture(t).Dispatch {
+		want := row.SDK.openaiSDKReading
+		if row.SDK.Chat != nil {
+			want = *row.SDK.Chat
+			normalized++
+		}
+		t.Run(name, func(t *testing.T) {
+			yields := []string{}
+			err := iterateOpenAISSE(strings.NewReader(row.body(t)), nil, func(item any) error {
+				text, err := jstext.Stringify(item)
+				yields = append(yields, text)
+				return err
+			}, func(any) error { return nil })
+			if !slices.Equal(yields, want.Yields) {
+				t.Errorf("yields:\n got %q\n sdk %q", yields, want.Yields)
+			}
+			if (err != nil) != (want.Threw != nil) {
+				t.Errorf("err = %v, sdk threw %+v", err, want.Threw)
+			}
+		})
+	}
+	if normalized < 10 {
+		t.Fatalf("only %d rows where the chat resource normalizes; rerun capture.mts", normalized)
 	}
 }
 

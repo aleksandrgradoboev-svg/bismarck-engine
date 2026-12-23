@@ -2,7 +2,7 @@
 // read an SSE body — the oracle behind openai_stream_test.go in this package.
 //
 //   node --experimental-strip-types capture.mts <extraction> <out.json> <sha>
-//   e.g. ... capture.mts <dir> openai-stream-e3bc05e8.json e3bc05e8
+//   e.g. ... capture.mts <dir> openai-stream-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds `git archive <sha> packages/ai package-lock.json` from the
 // upstream clone (prefix kept) and a node_modules resolving pi-ai's
@@ -24,11 +24,14 @@
 //
 //   dispatch  SSE bodies read three ways: `sdk` is what the SDK's stream
 //             iterator yields (each item JSON.stringify'd) and what it throws,
-//             through chat.completions.create and responses.create alike, and
+//             through responses.create, and
 //             over the body delivered whole and one byte per read (the script
 //             fails if any two differ) — and, the same two ways, over the body
 //             followed by an aborted read and by a failed one, and with the
-//             stream's own signal aborted as its first item is yielded;
+//             stream's own signal aborted as its first item is yielded —
+//             and, where it differs, what chat.completions.create's stream
+//             yields (`chat`): since openai 7.59.0 it gives every choice
+//             without a finish_reason a null one;
 //             `completions` and `responses`
 //             are pi's adapters over the same body: the provider stream events
 //             onProviderStreamEvent observed, and how the stream ended.
@@ -221,15 +224,13 @@ async function sdkReading(body: Body): Promise<SDKReadings> {
 	return quietly(async () => {
 		const chat = await sdkRead(body, (c) => c.chat.completions.create({ model: "m", messages: [], stream: true }));
 		const resp = await sdkRead(body, (c) => c.responses.create({ model: "m", input: "hi", stream: true }));
-		if (JSON.stringify(chat) !== JSON.stringify(resp)) {
-			throw new Error(`chat and responses streams read differently:\n${JSON.stringify(chat)}\n${JSON.stringify(resp)}`);
-		}
 		const streamed = await sdkReadEndingIn(body);
-		if (JSON.stringify(chat) !== JSON.stringify(streamed)) {
-			throw new Error(`the body served and streamed read differently:\n${JSON.stringify(chat)}\n${JSON.stringify(streamed)}`);
+		if (JSON.stringify(resp) !== JSON.stringify(streamed)) {
+			throw new Error(`the body served and streamed read differently:\n${JSON.stringify(resp)}\n${JSON.stringify(streamed)}`);
 		}
 		return {
-			...chat,
+			...resp,
+			...(JSON.stringify(chat) === JSON.stringify(resp) ? {} : { chat }),
 			aborted: await sdkReadEndingIn(body, () => new DOMException("This operation was aborted", "AbortError")),
 			readFailed: await sdkReadEndingIn(body, () => new TypeError("terminated")),
 			abortedOnFirst: await sdkReadEndingIn(body, undefined, 1),
@@ -520,6 +521,11 @@ const cutOff = (args: string) =>
 		J({ id: "a", choices: [{ index: 0, delta: {}, finish_reason: "length" }] }),
 	);
 const completionsBodies: Record<string, string> = {
+	// What the SDK's normalizeChatCompletionChunk makes of a choice.
+	"choice-finish-reason-kept-in-place": C(`{"id":"r","choices":[{"finish_reason":null,"index":0,"delta":{"content":"hi"}}]}`, FIN),
+	"choice-null": C(hi(""), `{"id":"r","choices":[null]}`, FIN),
+	"choice-scalars": C(hi(""), `{"id":"r","choices":["ab",5,true,[1,{"b":2}],{}]}`, FIN),
+	"choices-empty-and-other": C(hi(""), `{"id":"r","choices":[]}`, `{"id":"r","choices":{"0":{"index":0}}}`, `{"id":"r","choices":null}`, FIN),
 	// pi reads each member it uses off the parsed chunk with JS semantics —
 	// exact keys, any type, its own typeof / Array.isArray / truthiness guards,
 	// JS's conversions where it concatenates or computes — so no member can

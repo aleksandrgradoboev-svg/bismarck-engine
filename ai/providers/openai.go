@@ -11,7 +11,10 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
@@ -122,7 +125,7 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 			} else {
 				output.StopReason = ai.StopError
 			}
-			output.ErrorMessage = err.Error()
+			output.ErrorMessage = providerErrorText(err)
 			stream.Push(ai.AssistantMessageEvent{Type: ai.EventError, Reason: output.StopReason, Error: output})
 			stream.End()
 		}
@@ -258,7 +261,7 @@ func StreamOpenAICompletions(ctx context.Context, model *ai.Model, req ai.Transc
 		// The SDK's buildURL makes the request URL with `new URL(...)` before
 		// anything else about the request, and fetch sends what that makes of
 		// it (requestURL).
-		url, err := requestURL(sdkJoinURL(baseURL, "/chat/completions"))
+		url, err := openaiRequestURL(baseURL, "/chat/completions")
 		if err != nil {
 			fail(err)
 			return
@@ -1750,20 +1753,70 @@ func mapOpenAIFinishReasonValue(reason any) (ai.StopReason, string, error) {
 // set) first, as pi's loop opens with onProviderStreamEvent — whatever the
 // item is — and then to handle, unless pi's `!chunk || typeof chunk !==
 // "object"` skips it: null and every scalar. An array is an object to typeof,
-// so it reaches handle, which reads no member off it.
+// so it reaches handle, which reads no member off it. The item is the one the
+// SDK's chat completions resource yields (normalizeChatCompletionChunk).
 func iterateOpenAISSE(body io.Reader, ctx context.Context, onEvent func(any) error, handle func(chunk any) error) error {
 	return iterateOpenAIStream(body, ctx, func(item openaiStreamItem) error {
+		chunk, err := normalizeChatCompletionChunk(item.value)
+		if err != nil {
+			return err
+		}
 		if onEvent != nil {
-			if err := onEvent(item.value); err != nil {
+			if err := onEvent(chunk); err != nil {
 				return err
 			}
 		}
-		switch item.value.(type) {
+		switch chunk.(type) {
 		case ai.OrderedObject, []any:
-			return handle(item.value)
+			return handle(chunk)
 		}
 		return nil
 	})
+}
+
+// normalizeChatCompletionChunk is openai 7.59.0's function of that name, which
+// its chat completions stream runs on every item before yielding it: each
+// entry of a `choices` array becomes `{ ...choice, finish_reason:
+// choice.finish_reason ?? null }`, so a delta that leaves finish_reason out
+// holds null, at its end. An item with no such array passes as it came. A null
+// choice throws V8's TypeError; a string or an array spreads into its indexed
+// members and any other scalar into none.
+func normalizeChatCompletionChunk(item any) (any, error) {
+	chunk, _ := item.(ai.OrderedObject)
+	at := slices.IndexFunc(chunk, func(f ai.OrderedField) bool { return f.Key == "choices" })
+	if at < 0 {
+		return item, nil
+	}
+	choices, isArray := chunk[at].Value.([]any)
+	if !isArray {
+		return item, nil
+	}
+	normalized := make([]any, len(choices))
+	for i, choice := range choices {
+		if choice == nil {
+			return nil, jsReadError(nil, "finish_reason")
+		}
+		var spread ai.OrderedObject
+		switch t := choice.(type) {
+		case ai.OrderedObject:
+			spread = slices.Clone(t)
+		case []any:
+			for n, v := range t {
+				spread = append(spread, ai.OrderedField{Key: strconv.Itoa(n), Value: v})
+			}
+		case string:
+			for n, unit := range utf16.Encode([]rune(t)) {
+				spread = append(spread, ai.OrderedField{Key: strconv.Itoa(n), Value: string(utf16.Decode([]uint16{unit}))})
+			}
+		}
+		if finish := slices.IndexFunc(spread, func(f ai.OrderedField) bool { return f.Key == "finish_reason" }); finish < 0 {
+			spread = append(spread, ai.OrderedField{Key: "finish_reason", Value: nil})
+		}
+		normalized[i] = spread
+	}
+	out := slices.Clone(chunk)
+	out[at].Value = normalized
+	return out, nil
 }
 
 // RegisterOpenAICompletions registers the openai-completions api provider.

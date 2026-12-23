@@ -3,7 +3,7 @@
 // TestBaseURLRequestsMatchPi in this package.
 //
 //   node --experimental-strip-types capture.mts <extraction> <out.json> <sha>
-//   e.g. ... capture.mts <dir> base-url-2b0a123de.json 2b0a123de
+//   e.g. ... capture.mts <dir> base-url-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds `git archive <sha> packages/ai package-lock.json` from the
 // upstream clone, plus a node_modules resolving pi-ai's dependencies (the npm
@@ -34,7 +34,7 @@
 // differently is tagged `divergence`.
 //
 // `customFetch`: a base URL with credentials streamed through each adapter
-// that takes a custom fetch (all but google), which records the URL it is
+// (each takes a custom fetch, google since f72f799a), which records the URL it is
 // handed and answers 400: no refusal, the credentials handed on.
 //
 // `requests`: base URLs naming a recording server by `{PORT}`, which answers
@@ -77,7 +77,7 @@ for (const name of ["@anthropic-ai/sdk", "openai", "@google/genai"]) {
 	// (packages/ai/node_modules/<name>, as openai is since ab30693d6) or the
 	// root one (node_modules/<name>). Where the lockfile nests a copy for
 	// pi-ai, pi-ai must resolve that one.
-	const resolvedKey = path.relative(extraction, dir);
+	const resolvedKey = path.relative(extraction, dir).split(path.sep).join("/");
 	const key = resolvedKey.startsWith("..") || path.isAbsolute(resolvedKey) ? `node_modules/${name}` : resolvedKey;
 	const nestedKey = `packages/ai/node_modules/${name}`;
 	const locked = lock.packages[key];
@@ -213,7 +213,6 @@ const hrefs = hrefInputs.map(([input, divergence]) => {
 
 const customFetch = [];
 for (const a of adapters) {
-	if (a.api === "google-generative-ai") continue; // it refuses a custom fetch outright
 	const baseUrl = "http://user:pass@example.invalid/v1";
 	let handed = "";
 	const model = {
@@ -269,7 +268,9 @@ const port = String((server.address() as net.AddressInfo).port);
 
 const C = (...codes: number[]) => String.fromCharCode(...codes);
 const all = adapters.map((a) => a.api);
-type RequestBase = { label: string; baseUrl: string; divergence?: string; divergentApis?: string[] };
+// apis limits a row to some adapters.
+type RequestBase = { label: string; baseUrl: string; apis?: string[]; divergence?: string; divergentApis?: string[] };
+const openai = ["openai-completions", "openai-responses"];
 const requestBases: RequestBase[] = [
 	{ label: "a plain base URL", baseUrl: "http://127.0.0.1:{PORT}/v1" },
 	{ label: "a trailing slash", baseUrl: "http://127.0.0.1:{PORT}/v1/" },
@@ -341,8 +342,19 @@ const requestBases: RequestBase[] = [
 		label: "a query in the base URL",
 		baseUrl: "http://127.0.0.1:{PORT}/v1?x=1",
 		divergence: "the SDKs re-serialize a query the joined path lands in; the port sends the string's",
-		divergentApis: ["google-generative-ai", "anthropic-messages", "openai-completions", "openai-responses"],
+		divergentApis: ["google-generative-ai", "anthropic-messages"],
 	},
+	// openai 7.59.0's buildURL joins the path to the base's and re-encodes the
+	// base's query after it.
+	{ label: "an empty query", baseUrl: "http://127.0.0.1:{PORT}/v1?", apis: openai },
+	{ label: "a query after a trailing slash", baseUrl: "http://127.0.0.1:{PORT}/v1/?x=1", apis: openai },
+	{ label: "a query and a fragment", baseUrl: "http://127.0.0.1:{PORT}/v1?x=1#frag", apis: openai },
+	{ label: "a question mark in a fragment", baseUrl: "http://127.0.0.1:{PORT}/v1#a?b=1", apis: openai },
+	{ label: "a query with array-index names", baseUrl: "http://127.0.0.1:{PORT}/v1?b=1&10=x&02=z&2=y&a", apis: openai },
+	{ label: "a query that is re-encoded", baseUrl: "http://127.0.0.1:{PORT}/v1?s=a%20b+c&q='%27\"&u=\u00e9%C3%A9%FF&p=~*()!-._&=n&&e=1=2&/=:@", apis: openai },
+	{ label: "a malformed escape in the query", baseUrl: "http://127.0.0.1:{PORT}/v1?x=%zz%4", apis: openai },
+	{ label: "a repeated name in the query", baseUrl: "http://127.0.0.1:{PORT}/v1?a=1&b=x+y~*&a=2&c=3", apis: openai },
+	{ label: "repeated names in the query", baseUrl: "http://127.0.0.1:{PORT}/v1?z=1&a=1&10=q&z='&a=%2B&2=r", apis: openai },
 	{
 		label: "a fragment in the base URL",
 		baseUrl: "http://127.0.0.1:{PORT}/v1#frag",
@@ -354,6 +366,7 @@ const requestBases: RequestBase[] = [
 const requests = [];
 for (const a of adapters) {
 	for (const b of requestBases) {
+		if (b.apis && !b.apis.includes(a.api)) continue;
 		received = undefined;
 		const { msg, onPayload } = await stream(a, b.baseUrl.replaceAll("{PORT}", port));
 		const unport = (s: string) => s.replaceAll(port, "{PORT}");

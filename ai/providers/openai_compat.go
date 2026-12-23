@@ -8,8 +8,10 @@ import (
 )
 
 // Session-affinity header formats (pi SessionAffinityFormat). "openai" sends
-// session_id + x-client-request-id (+ x-session-affinity on completions);
-// "openai-nosession" drops session_id; "openrouter" sends x-session-id.
+// x-client-request-id and the session id, as session_id with
+// x-session-affinity on completions and as session-id on responses;
+// "openai-nosession" drops the session id header; "openrouter" sends
+// x-session-id.
 const (
 	sessionAffinityOpenAI     = "openai"
 	sessionAffinityOpenRouter = "openrouter"

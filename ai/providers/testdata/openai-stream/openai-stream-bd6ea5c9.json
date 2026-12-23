@@ -1,7 +1,7 @@
 {
-	"sha": "e3bc05e8",
-	"openai": "7.19.0",
-	"openaiIntegrity": "sha512-MX2s3u2L5racTO0CC/SWpCOasJQBCJrqLKXK+l82cAhdeF8mPMBEe/gxMm0ZFa2xpKpOFLRjxv5afYEZbBXmbQ==",
+	"sha": "bd6ea5c9",
+	"openai": "7.59.0",
+	"openaiIntegrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
 	"node": "v24.18.0",
 	"dispatch": {
 		"blank-line-dispatch": {
@@ -13,6 +13,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -38,8 +46,8 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -93,6 +101,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"joined\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"joined\"}}]}",
@@ -119,7 +134,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"joined\"}}]}",
+					"{\"id\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"joined\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -172,6 +187,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -196,7 +218,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -249,6 +271,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -273,7 +302,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -329,6 +358,16 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -358,7 +397,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -414,6 +453,16 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -443,7 +492,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -557,6 +606,15 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -584,7 +642,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -636,6 +694,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -664,8 +730,8 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -720,6 +786,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -748,8 +822,8 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -804,6 +878,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -832,8 +914,8 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -888,6 +970,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -916,8 +1006,8 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -972,6 +1062,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -1000,8 +1098,8 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -1055,6 +1153,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"joined\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"joined\"}}]}",
@@ -1081,7 +1186,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"joined\"}}]}",
+					"{\"id\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"joined\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -1135,6 +1240,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"event\":\"thread.message\",\"data\":{\"id\":\"t\"}}",
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"event\":\"thread.message\",\"data\":{\"id\":\"t\"}}",
@@ -1164,7 +1277,7 @@
 			"completions": {
 				"observed": [
 					"{\"event\":\"thread.message\",\"data\":{\"id\":\"t\"}}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -1218,6 +1331,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -1244,7 +1364,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -1297,6 +1417,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -1323,7 +1450,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -1376,6 +1503,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -1402,7 +1536,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -1456,6 +1590,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -1484,8 +1626,8 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -1617,6 +1759,16 @@
 					"message": "inner",
 					"error": "{\"message\":\"inner\",\"metadata\":{\"raw\":\"r2\"}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "inner",
+						"error": "{\"message\":\"inner\",\"metadata\":{\"raw\":\"r2\"}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -1646,7 +1798,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -1700,6 +1852,16 @@
 					"message": "m",
 					"error": "{\"error\":null,\"message\":\"m\"}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "m",
+						"error": "{\"error\":null,\"message\":\"m\"}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -1729,7 +1891,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -1783,6 +1945,16 @@
 					"message": "(no status code or body)",
 					"error": "false"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "(no status code or body)",
+						"error": "false"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -1812,7 +1984,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -1866,6 +2038,16 @@
 					"message": "m",
 					"error": "{\"message\":\"m\",\"metadata\":{\"raw\":\"r\"}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "m",
+						"error": "{\"message\":\"m\",\"metadata\":{\"raw\":\"r\"}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -1895,7 +2077,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -1949,6 +2131,16 @@
 					"message": "(no status code or body)",
 					"error": "null"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "(no status code or body)",
+						"error": "null"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -1978,7 +2170,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -2032,6 +2224,16 @@
 					"message": "\"boom\"",
 					"error": "\"boom\""
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "\"boom\"",
+						"error": "\"boom\""
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -2061,7 +2263,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -2115,6 +2317,16 @@
 					"message": "[1,{\"message\":\"m\"}]",
 					"error": "[1,{\"message\":\"m\"}]"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "[1,{\"message\":\"m\"}]",
+						"error": "[1,{\"message\":\"m\"}]"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -2144,7 +2356,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -2197,6 +2409,15 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -2224,7 +2445,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -2276,6 +2497,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"message\":\"m\"}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -2304,7 +2533,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"message\":\"m\"}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
@@ -2362,6 +2591,16 @@
 					"message": "slow down",
 					"error": "{\"type\":\"error\",\"code\":\"rate_limit_exceeded\",\"message\":\"slow down\",\"param\":null,\"sequence_number\":1}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "slow down",
+						"error": "{\"type\":\"error\",\"code\":\"rate_limit_exceeded\",\"message\":\"slow down\",\"param\":null,\"sequence_number\":1}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -2391,7 +2630,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -2442,6 +2681,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -2468,7 +2714,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -2522,6 +2768,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"event\":\"thread.message\",\"data\":{\"id\":\"t\",\"error\":{\"message\":\"not thrown\"}}}",
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"event\":\"thread.message\",\"data\":{\"id\":\"t\",\"error\":{\"message\":\"not thrown\"}}}",
@@ -2551,7 +2805,7 @@
 			"completions": {
 				"observed": [
 					"{\"event\":\"thread.message\",\"data\":{\"id\":\"t\",\"error\":{\"message\":\"not thrown\"}}}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -2611,6 +2865,19 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"5",
+						"\"s\"",
+						"[1,{\"k\":2}]",
+						"true",
+						"false",
+						"0",
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"5",
@@ -2655,7 +2922,7 @@
 					"true",
 					"false",
 					"0",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -2715,6 +2982,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"null",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -2743,7 +3018,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"null",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
@@ -2799,6 +3074,15 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"u\",\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1,\"total_tokens\":4}}",
+						"{\"id\":\"o\",\"openrouter_metadata\":{\"strategy\":\"direct\"}}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -2829,7 +3113,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"u\",\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1,\"total_tokens\":4}}",
 					"{\"id\":\"o\",\"openrouter_metadata\":{\"strategy\":\"direct\"}}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
@@ -2886,6 +3170,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"z\":1,\"id\":\"k\",\"a\":{\"y\":[{\"q\":1,\"b\":2}],\"x\":null},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"<&>\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"z\":1,\"id\":\"k\",\"a\":{\"y\":[{\"q\":1,\"b\":2}],\"x\":null},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"<&>\"}}]}",
@@ -2912,7 +3203,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"z\":1,\"id\":\"k\",\"a\":{\"y\":[{\"q\":1,\"b\":2}],\"x\":null},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"<&>\"}}]}",
+					"{\"z\":1,\"id\":\"k\",\"a\":{\"y\":[{\"q\":1,\"b\":2}],\"x\":null},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"<&>\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -2967,6 +3258,15 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"x\":null,\"y\":null,\"z\":0,\"w\":[null,{\"v\":null}],\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"null",
+						"0",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"x\":null,\"y\":null,\"z\":0,\"w\":[null,{\"v\":null}],\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -2997,7 +3297,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"x\":null,\"y\":null,\"z\":0,\"w\":[null,{\"v\":null}],\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"x\":null,\"y\":null,\"z\":0,\"w\":[null,{\"v\":null}],\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"null",
 					"0",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
@@ -3054,6 +3354,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"1\":\"y\",\"2\":\"x\",\"4294967294\":4,\"z\":1,\"id\":\"k\",\"-1\":0,\"01\":2,\"4294967295\":3,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"i\"},\"logprobs\":{\"1\":2,\"2\":1},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"1\":\"y\",\"2\":\"x\",\"4294967294\":4,\"z\":1,\"id\":\"k\",\"-1\":0,\"01\":2,\"4294967295\":3,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"i\"},\"logprobs\":{\"1\":2,\"2\":1}}]}",
@@ -3080,7 +3387,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"1\":\"y\",\"2\":\"x\",\"4294967294\":4,\"z\":1,\"id\":\"k\",\"-1\":0,\"01\":2,\"4294967295\":3,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"i\"},\"logprobs\":{\"1\":2,\"2\":1}}]}",
+					"{\"1\":\"y\",\"2\":\"x\",\"4294967294\":4,\"z\":1,\"id\":\"k\",\"-1\":0,\"01\":2,\"4294967295\":3,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"i\"},\"logprobs\":{\"1\":2,\"2\":1},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -3136,6 +3443,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"code\":502,\"metadata\":{\"raw\":\"upstream exploded\",\"provider_name\":\"p\"}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"code\":502,\"metadata\":{\"raw\":\"upstream exploded\",\"provider_name\":\"p\"}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3165,7 +3482,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3219,6 +3536,16 @@
 					"message": "boom: upstream exploded",
 					"error": "{\"message\":\"boom: upstream exploded\",\"metadata\":{\"raw\":\"upstream exploded\"}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom: upstream exploded",
+						"error": "{\"message\":\"boom: upstream exploded\",\"metadata\":{\"raw\":\"upstream exploded\"}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3248,7 +3575,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3302,6 +3629,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":5}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":5}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3331,7 +3668,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3385,6 +3722,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":{\"a\":1}}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":{\"a\":1}}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3414,7 +3761,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3468,6 +3815,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":[1,[2,null],\"x\"]}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":[1,[2,null],\"x\"]}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3497,7 +3854,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3551,6 +3908,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":true}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":true}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3580,7 +3947,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3634,6 +4001,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":\"\"}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":\"\"}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3663,7 +4040,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3717,6 +4094,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":0}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":0}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3746,7 +4133,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3800,6 +4187,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":false}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":false}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3829,7 +4226,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3883,6 +4280,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":null}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":{\"raw\":null}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3912,7 +4319,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -3966,6 +4373,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"metadata\":\"raw\"}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"metadata\":\"raw\"}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -3995,7 +4412,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4049,6 +4466,16 @@
 					"message": "{\"code\":\"x\",\"type\":\"y\"}",
 					"error": "{\"code\":\"x\",\"type\":\"y\"}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "{\"code\":\"x\",\"type\":\"y\"}",
+						"error": "{\"code\":\"x\",\"type\":\"y\"}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4078,7 +4505,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4132,6 +4559,16 @@
 					"message": "{\"b\":1,\"a\":2}",
 					"error": "{\"message\":{\"b\":1,\"a\":2}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "{\"b\":1,\"a\":2}",
+						"error": "{\"message\":{\"b\":1,\"a\":2}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4161,7 +4598,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4215,6 +4652,16 @@
 					"message": "42",
 					"error": "{\"message\":42}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "42",
+						"error": "{\"message\":42}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4244,7 +4691,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4298,6 +4745,16 @@
 					"message": "{\"message\":\"\",\"code\":1}",
 					"error": "{\"message\":\"\",\"code\":1}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "{\"message\":\"\",\"code\":1}",
+						"error": "{\"message\":\"\",\"code\":1}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4327,7 +4784,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4381,6 +4838,16 @@
 					"message": "café </script> \"q\"",
 					"error": "{\"message\":\"café </script> \\\"q\\\"\"}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "café </script> \"q\"",
+						"error": "{\"message\":\"café </script> \\\"q\\\"\"}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4410,7 +4877,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4464,6 +4931,16 @@
 					"message": "\"boom\"",
 					"error": "\"boom\""
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "\"boom\"",
+						"error": "\"boom\""
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4493,7 +4970,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4547,6 +5024,16 @@
 					"message": "7",
 					"error": "7"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "7",
+						"error": "7"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4576,7 +5063,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4630,6 +5117,16 @@
 					"message": "true",
 					"error": "true"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "true",
+						"error": "true"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4659,7 +5156,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4713,6 +5210,16 @@
 					"message": "{}",
 					"error": "{}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "{}",
+						"error": "{}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4742,7 +5249,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4796,6 +5303,16 @@
 					"message": "[]",
 					"error": "[]"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "[]",
+						"error": "[]"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4825,7 +5342,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4879,6 +5396,16 @@
 					"message": "{\"1\":\"y\",\"2\":\"x\",\"b\":1,\"code\":1.5e+21}",
 					"error": "{\"1\":\"y\",\"2\":\"x\",\"b\":1,\"code\":1.5e+21}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "{\"1\":\"y\",\"2\":\"x\",\"b\":1,\"code\":1.5e+21}",
+						"error": "{\"1\":\"y\",\"2\":\"x\",\"b\":1,\"code\":1.5e+21}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4908,7 +5435,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -4962,6 +5489,16 @@
 					"message": "upstream: FetchRequestCanceledException",
 					"error": "{\"message\":\"upstream: FetchRequestCanceledException\"}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "upstream: FetchRequestCanceledException",
+						"error": "{\"message\":\"upstream: FetchRequestCanceledException\"}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -4991,7 +5528,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -5045,6 +5582,16 @@
 					"message": "\"FetchRequestCanceledException\"",
 					"error": "\"FetchRequestCanceledException\""
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "\"FetchRequestCanceledException\"",
+						"error": "\"FetchRequestCanceledException\""
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -5074,7 +5621,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -5128,6 +5675,16 @@
 					"message": "{\"cause\":\"FetchRequestCanceledException\"}",
 					"error": "{\"message\":{\"cause\":\"FetchRequestCanceledException\"}}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "{\"cause\":\"FetchRequestCanceledException\"}",
+						"error": "{\"message\":{\"cause\":\"FetchRequestCanceledException\"}}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -5157,7 +5714,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -5212,6 +5769,17 @@
 					"message": "FetchRequestCanceledException",
 					"error": "{\"message\":\"FetchRequestCanceledException\"}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "FetchRequestCanceledException",
+						"error": "{\"message\":\"FetchRequestCanceledException\"}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -5243,7 +5811,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -5299,6 +5867,16 @@
 					"message": "boom",
 					"error": "{\"message\":\"boom\",\"code\":\"FetchRequestCanceledException\"}"
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "APIError",
+						"message": "boom",
+						"error": "{\"message\":\"boom\",\"code\":\"FetchRequestCanceledException\"}"
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -5328,7 +5906,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -5383,6 +5961,17 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"n\",\"error\":null}",
+						"{\"id\":\"e\",\"error\":\"\"}",
+						"{\"id\":\"z\",\"error\":0}",
+						"{\"id\":\"f\",\"error\":false}",
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"n\",\"error\":null}",
@@ -5421,7 +6010,7 @@
 					"{\"id\":\"e\",\"error\":\"\"}",
 					"{\"id\":\"z\",\"error\":0}",
 					"{\"id\":\"f\",\"error\":false}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -5479,6 +6068,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"Error\":{\"message\":\"boom\"}}",
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"Error\":{\"message\":\"boom\"}}",
@@ -5508,7 +6105,7 @@
 			"completions": {
 				"observed": [
 					"{\"Error\":{\"message\":\"boom\"}}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -5562,6 +6159,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -5585,7 +6189,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -5640,6 +6244,15 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -5667,7 +6280,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -5720,6 +6333,15 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -5747,7 +6369,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -5800,6 +6422,15 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -5827,7 +6458,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -5880,6 +6511,15 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -5907,7 +6547,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -5960,6 +6600,15 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -5987,7 +6636,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -6040,6 +6689,15 @@
 					"name": "SyntaxError",
 					"message": "Error reading response: malformed server-sent event JSON."
 				},
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
+					],
+					"threw": {
+						"name": "SyntaxError",
+						"message": "Error reading response: malformed server-sent event JSON."
+					}
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
@@ -6067,7 +6725,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -6118,6 +6776,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
@@ -6141,7 +6806,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6194,6 +6859,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�y\"}}]}",
@@ -6220,7 +6892,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�y\"}}]}",
+					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6273,6 +6945,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�y\"}}]}",
@@ -6299,7 +6978,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�y\"}}]}",
+					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6352,6 +7031,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x��y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x��y\"}}]}",
@@ -6378,7 +7064,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x��y\"}}]}",
+					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x��y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6431,6 +7117,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x���y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x���y\"}}]}",
@@ -6457,7 +7150,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x���y\"}}]}",
+					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x���y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6510,6 +7203,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x����y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x����y\"}}]}",
@@ -6536,7 +7236,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x����y\"}}]}",
+					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x����y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6589,6 +7289,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x��y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x��y\"}}]}",
@@ -6615,7 +7322,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x��y\"}}]}",
+					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x��y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6668,6 +7375,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x���y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x���y\"}}]}",
@@ -6694,7 +7408,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x���y\"}}]}",
+					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x���y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6747,6 +7461,13 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�€y\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�€y\"}}]}",
@@ -6773,7 +7494,7 @@
 			},
 			"completions": {
 				"observed": [
-					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�€y\"}}]}",
+					"{\"id\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x�€y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6827,6 +7548,14 @@
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"threw": null,
+				"chat": {
+					"yields": [
+						"{\"event\":\"thread.m�\",\"data\":{\"id\":\"t\"}}",
+						"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+						"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					],
+					"threw": null
+				},
 				"aborted": {
 					"yields": [
 						"{\"event\":\"thread.m�\",\"data\":{\"id\":\"t\"}}",
@@ -6856,7 +7585,7 @@
 			"completions": {
 				"observed": [
 					"{\"event\":\"thread.m�\",\"data\":{\"id\":\"t\"}}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6904,11 +7633,118 @@
 		}
 	},
 	"completions": {
+		"choice-finish-reason-kept-in-place": {
+			"sse": "data: {\"id\":\"r\",\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+			"completions": {
+				"observed": [
+					"{\"id\":\"r\",\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+				],
+				"sameModel": true,
+				"onResponseCalls": 1,
+				"stopReason": "stop",
+				"errorMessage": "",
+				"text": "hi",
+				"responseId": "r",
+				"rawStopReason": "stop",
+				"usage": {
+					"input": "0",
+					"output": "0",
+					"cacheRead": "0",
+					"cacheWrite": "0",
+					"reasoning": "undefined:",
+					"totalTokens": "0"
+				},
+				"toolCalls": [],
+				"thinking": []
+			}
+		},
+		"choice-null": {
+			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"r\",\"choices\":[null]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+			"completions": {
+				"observed": [
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}"
+				],
+				"sameModel": true,
+				"onResponseCalls": 1,
+				"stopReason": "error",
+				"errorMessage": "Cannot read properties of null (reading 'finish_reason')",
+				"text": "hi",
+				"responseId": "a",
+				"rawStopReason": "",
+				"usage": {
+					"input": "0",
+					"output": "0",
+					"cacheRead": "0",
+					"cacheWrite": "0",
+					"reasoning": "undefined:",
+					"totalTokens": "0"
+				},
+				"toolCalls": [],
+				"thinking": []
+			}
+		},
+		"choice-scalars": {
+			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"r\",\"choices\":[\"ab\",5,true,[1,{\"b\":2}],{}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+			"completions": {
+				"observed": [
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
+					"{\"id\":\"r\",\"choices\":[{\"0\":\"a\",\"1\":\"b\",\"finish_reason\":null},{\"finish_reason\":null},{\"finish_reason\":null},{\"0\":1,\"1\":{\"b\":2},\"finish_reason\":null},{\"finish_reason\":null}]}",
+					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+				],
+				"sameModel": true,
+				"onResponseCalls": 1,
+				"stopReason": "stop",
+				"errorMessage": "",
+				"text": "hi",
+				"responseId": "a",
+				"rawStopReason": "stop",
+				"usage": {
+					"input": "0",
+					"output": "0",
+					"cacheRead": "0",
+					"cacheWrite": "0",
+					"reasoning": "undefined:",
+					"totalTokens": "0"
+				},
+				"toolCalls": [],
+				"thinking": []
+			}
+		},
+		"choices-empty-and-other": {
+			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"r\",\"choices\":[]}\n\ndata: {\"id\":\"r\",\"choices\":{\"0\":{\"index\":0}}}\n\ndata: {\"id\":\"r\",\"choices\":null}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+			"completions": {
+				"observed": [
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
+					"{\"id\":\"r\",\"choices\":[]}",
+					"{\"id\":\"r\",\"choices\":{\"0\":{\"index\":0}}}",
+					"{\"id\":\"r\",\"choices\":null}",
+					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+				],
+				"sameModel": true,
+				"onResponseCalls": 1,
+				"stopReason": "stop",
+				"errorMessage": "",
+				"text": "hi",
+				"responseId": "a",
+				"rawStopReason": "stop",
+				"usage": {
+					"input": "0",
+					"output": "0",
+					"cacheRead": "0",
+					"cacheWrite": "0",
+					"reasoning": "undefined:",
+					"totalTokens": "0"
+				},
+				"toolCalls": [],
+				"thinking": []
+			}
+		},
 		"id-number": {
 			"sse": "data: {\"id\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6934,7 +7770,7 @@
 			"sse": "data: {\"id\":0,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":0,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":0,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6960,7 +7796,7 @@
 			"sse": "data: {\"ID\":\"zz\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"ID\":\"zz\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"ID\":\"zz\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -6986,7 +7822,7 @@
 			"sse": "data: {\"id\":\"a\",\"model\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"model\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"model\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7012,7 +7848,7 @@
 			"sse": "data: {\"id\":\"a\",\"model\":\"other/model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"model\":\"other/model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"model\":\"other/model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7038,7 +7874,7 @@
 			"sse": "data: {\"id\":\"a\",\"usage\":{\"prompt_tokens\":1.5,\"completion_tokens\":2},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":1.5,\"completion_tokens\":2},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":1.5,\"completion_tokens\":2},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7064,7 +7900,7 @@
 			"sse": "data: {\"id\":\"a\",\"usage\":{\"prompt_tokens\":\"3\",\"completion_tokens\":2},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":\"3\",\"completion_tokens\":2},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":\"3\",\"completion_tokens\":2},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7090,7 +7926,7 @@
 			"sse": "data: {\"id\":\"a\",\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":\"2\"},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":\"2\"},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":\"2\"},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7116,7 +7952,7 @@
 			"sse": "data: {\"id\":\"a\",\"usage\":{\"prompt_tokens\":10,\"prompt_tokens_details\":{\"cached_tokens\":0},\"prompt_cache_hit_tokens\":4,\"cached_tokens\":3},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":10,\"prompt_tokens_details\":{\"cached_tokens\":0},\"prompt_cache_hit_tokens\":4,\"cached_tokens\":3},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":10,\"prompt_tokens_details\":{\"cached_tokens\":0},\"prompt_cache_hit_tokens\":4,\"cached_tokens\":3},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7142,7 +7978,7 @@
 			"sse": "data: {\"id\":\"a\",\"usage\":{\"prompt_tokens\":10,\"prompt_tokens_details\":{\"cached_tokens\":null},\"prompt_cache_hit_tokens\":null,\"cached_tokens\":3,\"completion_tokens\":2,\"completion_tokens_details\":{\"reasoning_tokens\":1}},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":10,\"prompt_tokens_details\":{\"cached_tokens\":null},\"prompt_cache_hit_tokens\":null,\"cached_tokens\":3,\"completion_tokens\":2,\"completion_tokens_details\":{\"reasoning_tokens\":1}},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":10,\"prompt_tokens_details\":{\"cached_tokens\":null},\"prompt_cache_hit_tokens\":null,\"cached_tokens\":3,\"completion_tokens\":2,\"completion_tokens_details\":{\"reasoning_tokens\":1}},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7168,7 +8004,7 @@
 			"sse": "data: {\"id\":\"a\",\"usage\":{\"prompt_tokens\":{\"toString\":1}},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":{\"toString\":1}},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}"
+					"{\"id\":\"a\",\"usage\":{\"prompt_tokens\":{\"toString\":1}},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -7193,7 +8029,7 @@
 			"sse": "data: {\"id\":\"a\",\"usage\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"usage\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"usage\":5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7219,7 +8055,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"usage\":\"x\"}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"usage\":\"x\"}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"usage\":\"x\",\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7245,7 +8081,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":1}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":1}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":1},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7297,18 +8133,15 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[5]}\n\ndata: {\"id\":\"b\",\"choices\":[null]}\n\ndata: {\"id\":\"c\",\"choices\":[]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[5]}",
-					"{\"id\":\"b\",\"choices\":[null]}",
-					"{\"id\":\"c\",\"choices\":[]}",
-					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+					"{\"id\":\"a\",\"choices\":[{\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
-				"stopReason": "stop",
-				"errorMessage": "",
+				"stopReason": "error",
+				"errorMessage": "Cannot read properties of null (reading 'finish_reason')",
 				"text": "",
 				"responseId": "a",
-				"rawStopReason": "stop",
+				"rawStopReason": "",
 				"usage": {
 					"input": "0",
 					"output": "0",
@@ -7325,7 +8158,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":\"hi\"}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":\"hi\"}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":\"hi\",\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7351,7 +8184,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[\"q\",[\"r\",null],null,\"s\"]}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[\"q\",[\"r\",null],null,\"s\"]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[\"q\",[\"r\",null],null,\"s\"]},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7377,7 +8210,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[]}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[]},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7403,8 +8236,8 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":5}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":true}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":5}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":true}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":5},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":true},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7430,9 +8263,9 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":2}}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":\"0\"}}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":[1]}}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":2}}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":\"0\"}}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":[1]}}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":2}},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":\"0\"}},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":[1]}},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7458,7 +8291,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":1,\"toString\":1}}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":1,\"toString\":1}}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":1,\"toString\":1}},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -7483,7 +8316,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":{\"toString\":1}}}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":{\"toString\":1}}}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"length\":{\"toString\":1}}},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -7508,7 +8341,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"Content\":\"hi\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"Content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"Content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7534,7 +8367,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"CONTENT\":\"x\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"CONTENT\":\"x\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"CONTENT\":\"x\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7560,7 +8393,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"reasoning\":5,\"reasoning_text\":\"r\"}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"reasoning\":5,\"reasoning_text\":\"r\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"reasoning\":5,\"reasoning_text\":\"r\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -7663,7 +8496,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":\"0\",\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":1}\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":\"0\",\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":1}\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":\"0\",\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":1}\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -7691,8 +8524,8 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0.5,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0.5,\"function\":{\"arguments\":\"1}\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0.5,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0.5,\"function\":{\"arguments\":\"1}\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0.5,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0.5,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -7720,9 +8553,9 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":7,\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"7\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"b\\\":2}\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":7,\"function\":{\"arguments\":\"1}\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":7,\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"7\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"b\\\":2}\"}}]}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":7,\"function\":{\"arguments\":\"1}\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":7,\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"7\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"b\\\":2}\"}}]},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":7,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -7751,7 +8584,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":5,\"arguments\":\"{}\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":5,\"arguments\":\"{}\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":5,\"arguments\":\"{}\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -7779,9 +8612,9 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":7}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":7}}]}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"a\\\":\"}}]},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":7}}]},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -7809,7 +8642,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":\"ab\"}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":\"ab\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":\"ab\"},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -7838,7 +8671,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"tool_calls\":5}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"tool_calls\":5}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"tool_calls\":5},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -7863,7 +8696,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":{\"0\":{\"index\":0}}}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":{\"0\":{\"index\":0}}}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":{\"0\":{\"index\":0}}},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -7888,7 +8721,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[null]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[null]}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[null]},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -7913,7 +8746,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[5,\"x\",true,[]]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[5,\"x\",true,[]]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[5,\"x\",true,[]]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -7944,7 +8777,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"Index\":0,\"ID\":\"c1\",\"Function\":{\"name\":\"f\",\"arguments\":\"{}\"},\"function\":{\"NAME\":\"g\",\"Arguments\":\"{}\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"Index\":0,\"ID\":\"c1\",\"Function\":{\"name\":\"f\",\"arguments\":\"{}\"},\"function\":{\"NAME\":\"g\",\"Arguments\":\"{}\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"Index\":0,\"ID\":\"c1\",\"Function\":{\"name\":\"f\",\"arguments\":\"{}\"},\"function\":{\"NAME\":\"g\",\"Arguments\":\"{}\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -7972,7 +8805,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":null}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":null}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":null}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -8000,8 +8833,8 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"g\",\"input\":\"abc\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"custom\":{\"input\":5}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"g\",\"input\":\"abc\"}}]}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"custom\":{\"input\":5}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"custom\":{\"name\":\"g\",\"input\":\"abc\"}}]},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"custom\":{\"input\":5}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}"
 				],
 				"sameModel": true,
@@ -8029,8 +8862,8 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":0},{\"type\":\"reasoning.text\",\"text\":\"b\",\"index\":0,\"format\":\"f\"}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"x\",\"id\":\"e1\"},{\"type\":\"reasoning.summary\",\"summary\":\"s\",\"2\":1,\"1\":2}]}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":0},{\"type\":\"reasoning.text\",\"text\":\"b\",\"index\":0,\"format\":\"f\"}]}}]}",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"x\",\"id\":\"e1\"},{\"1\":2,\"2\":1,\"type\":\"reasoning.summary\",\"summary\":\"s\"}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":0},{\"type\":\"reasoning.text\",\"text\":\"b\",\"index\":0,\"format\":\"f\"}]},\"finish_reason\":null}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"x\",\"id\":\"e1\"},{\"1\":2,\"2\":1,\"type\":\"reasoning.summary\",\"summary\":\"s\"}]},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -8058,7 +8891,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":\"0\"},{\"type\":\"reasoning.text\",\"text\":\"b\",\"id\":5},{\"type\":\"reasoning.text\",\"text\":\"c\",\"format\":null},{\"type\":\"reasoning.text\",\"text\":\"d\",\"signature\":5},{\"type\":\"reasoning.summary\",\"summary\":1},{\"type\":\"reasoning.encrypted\",\"data\":null},{\"type\":\"x\"},null,\"s\",[],{\"type\":\"reasoning.text\",\"text\":\"ok\",\"signature\":null,\"id\":null}]}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":\"0\"},{\"type\":\"reasoning.text\",\"text\":\"b\",\"id\":5},{\"type\":\"reasoning.text\",\"text\":\"c\",\"format\":null},{\"type\":\"reasoning.text\",\"text\":\"d\",\"signature\":5},{\"type\":\"reasoning.summary\",\"summary\":1},{\"type\":\"reasoning.encrypted\",\"data\":null},{\"type\":\"x\"},null,\"s\",[],{\"type\":\"reasoning.text\",\"text\":\"ok\",\"signature\":null,\"id\":null}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":\"0\"},{\"type\":\"reasoning.text\",\"text\":\"b\",\"id\":5},{\"type\":\"reasoning.text\",\"text\":\"c\",\"format\":null},{\"type\":\"reasoning.text\",\"text\":\"d\",\"signature\":5},{\"type\":\"reasoning.summary\",\"summary\":1},{\"type\":\"reasoning.encrypted\",\"data\":null},{\"type\":\"x\"},null,\"s\",[],{\"type\":\"reasoning.text\",\"text\":\"ok\",\"signature\":null,\"id\":null}]},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -8086,7 +8919,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":1e400}]}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":null}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":null}]},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -8114,7 +8947,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"overwrite\\\":tr\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"overwrite\\\":tr\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"overwrite\\\":tr\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"
 				],
 				"sameModel": true,
@@ -8142,7 +8975,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":1e\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":1e\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":1e\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"
 				],
 				"sameModel": true,
@@ -8170,7 +9003,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":-\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":-\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":-\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"
 				],
 				"sameModel": true,
@@ -8198,7 +9031,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"C:\\\\\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"C:\\\\\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"C:\\\\\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"
 				],
 				"sameModel": true,
@@ -8226,7 +9059,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"s\\\":\\\"x\\\\u00\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"s\\\":\\\"x\\\\u00\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"s\\\":\\\"x\\\\u00\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"
 				],
 				"sameModel": true,
@@ -8254,7 +9087,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"content\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"content\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"content\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"
 				],
 				"sameModel": true,
@@ -8282,7 +9115,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":Infinity,\\\"m\\\":1e400,\\\"k\\\":Na\"}}]}}]}\n\ndata: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":Infinity,\\\"m\\\":1e400,\\\"k\\\":Na\"}}]}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\",\\\"n\\\":Infinity,\\\"m\\\":1e400,\\\"k\\\":Na\"}}]},\"finish_reason\":null}]}",
 					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"
 				],
 				"sameModel": true,
@@ -8310,7 +9143,7 @@
 			"sse": "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"reasoning_details\":{\"type\":\"reasoning.text\",\"text\":\"x\"}}}]}\n\ndata: {\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"reasoning_details\":{\"type\":\"reasoning.text\",\"text\":\"x\"}}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"reasoning_details\":{\"type\":\"reasoning.text\",\"text\":\"x\"}},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -8337,7 +9170,7 @@
 			"completions": {
 				"observed": [
 					"[{\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"no\"}}]}]",
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -8363,7 +9196,7 @@
 			"sse": "data: {\"id\":\"chatcmpl-1\",\"model\":\"anthropic/claude-sonnet-4.6\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"model\":\"anthropic/claude-sonnet-4.6\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12,\"cost\":0.0012,\"is_byok\":false},\"openrouter_metadata\":{\"strategy\":\"direct\",\"region\":\"iad\"}}\n\ndata: [DONE]\n\n",
 			"completions": {
 				"observed": [
-					"{\"id\":\"chatcmpl-1\",\"model\":\"anthropic/claude-sonnet-4.6\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}]}",
+					"{\"id\":\"chatcmpl-1\",\"model\":\"anthropic/claude-sonnet-4.6\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}",
 					"{\"id\":\"chatcmpl-1\",\"model\":\"anthropic/claude-sonnet-4.6\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12,\"cost\":0.0012,\"is_byok\":false},\"openrouter_metadata\":{\"strategy\":\"direct\",\"region\":\"iad\"}}"
 				],
 				"sameModel": true,
@@ -10519,7 +11352,7 @@
 			"abortOnEvent": 0,
 			"outcome": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -10548,7 +11381,7 @@
 			"abortOnEvent": 0,
 			"outcome": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -10605,7 +11438,7 @@
 			"outcome": {
 				"observed": [],
 				"sameModel": true,
-				"onResponseCalls": 0,
+				"onResponseCalls": 1,
 				"stopReason": "error",
 				"errorMessage": "400: {\"message\":\"bad request\"}",
 				"text": "",
@@ -10632,9 +11465,9 @@
 			"outcome": {
 				"observed": [],
 				"sameModel": true,
-				"onResponseCalls": 0,
+				"onResponseCalls": 1,
 				"stopReason": "error",
-				"errorMessage": "400: {\"message\":\"bad request\"}",
+				"errorMessage": "response veto",
 				"text": "",
 				"responseId": "",
 				"rawStopReason": "",
@@ -10658,7 +11491,7 @@
 			"abortOnEvent": 1,
 			"outcome": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}"
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}"
 				],
 				"sameModel": true,
 				"onResponseCalls": 1,
@@ -10687,8 +11520,8 @@
 			"abortOnEvent": 3,
 			"outcome": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -10718,8 +11551,8 @@
 			"abortOnEvent": 0,
 			"outcome": {
 				"observed": [
-					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}",
-					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"}}]}",
+					"{\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}",
+					"{\"id\":\"b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"y\"},\"finish_reason\":null}]}",
 					"{\"id\":\"f\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
 				],
 				"sameModel": true,
@@ -10860,7 +11693,7 @@
 			"outcome": {
 				"observed": [],
 				"sameModel": true,
-				"onResponseCalls": 0,
+				"onResponseCalls": 1,
 				"stopReason": "error",
 				"errorMessage": "500 status code (no body)",
 				"text": "",
@@ -10972,7 +11805,7 @@
 			"outcome": {
 				"observed": [],
 				"sameModel": true,
-				"onResponseCalls": 0,
+				"onResponseCalls": 1,
 				"stopReason": "error",
 				"errorMessage": "OpenAI API error (400): {\"message\":\"bad request\"}",
 				"text": "",
@@ -10999,9 +11832,9 @@
 			"outcome": {
 				"observed": [],
 				"sameModel": true,
-				"onResponseCalls": 0,
+				"onResponseCalls": 1,
 				"stopReason": "error",
-				"errorMessage": "OpenAI API error (400): {\"message\":\"bad request\"}",
+				"errorMessage": "response veto",
 				"text": "",
 				"responseId": "",
 				"rawStopReason": "",
@@ -11237,7 +12070,7 @@
 			"outcome": {
 				"observed": [],
 				"sameModel": true,
-				"onResponseCalls": 0,
+				"onResponseCalls": 1,
 				"stopReason": "error",
 				"errorMessage": "OpenAI API error (500): 500 status code (no body)",
 				"text": "",

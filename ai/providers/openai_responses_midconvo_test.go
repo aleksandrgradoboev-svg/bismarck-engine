@@ -146,7 +146,7 @@ func TestAnnouncesOpenAIRemovalsAsText(t *testing.T) {
 	}
 }
 
-const responsesMidConvoCaptureFile = "testdata/transcript/responses-midconvo-e3bc05e8.json"
+const responsesMidConvoCaptureFile = "testdata/transcript/responses-midconvo-bd6ea5c9.json"
 
 // responsesMidConvoCapture is what capture-responses-midconvo.mts records.
 type responsesMidConvoCapture struct {

@@ -35,7 +35,7 @@ data: [DONE]
 `
 
 // injectionProviders covers every ported provider that issues HTTP requests:
-// the first three share the retry loop, pi-messages calls out directly.
+// all but pi-messages share the retry loop, pi-messages calls out directly.
 var injectionProviders = []struct {
 	name string
 	api  ai.Api
@@ -61,6 +61,14 @@ var injectionProviders = []struct {
 		run: func(baseURL string, opts ai.StreamOptions) *ai.AssistantMessage {
 			model := &ai.Model{ID: "gpt-test", Api: ai.APIOpenAIResponses, Provider: "openai", BaseURL: baseURL, MaxTokens: 4096}
 			return StreamOpenAIResponses(context.Background(), model, ai.NormalizeContext(injectionContext()), &OpenAIResponsesOptions{StreamOptions: opts}).Result()
+		},
+	},
+	{
+		// Since upstream f72f799a, through @google/genai's httpOptions.fetch.
+		name: "google-generative-ai", api: ai.APIGoogleGenerativeAI, sse: googleSSE,
+		run: func(baseURL string, opts ai.StreamOptions) *ai.AssistantMessage {
+			model := &ai.Model{ID: "gemini-2.5-flash", Api: ai.APIGoogleGenerativeAI, Provider: "google", BaseURL: baseURL, MaxTokens: 8192}
+			return StreamGoogle(context.Background(), model, ai.NormalizeContext(injectionContext()), &GoogleOptions{StreamOptions: opts}).Result()
 		},
 	},
 	{
@@ -123,8 +131,7 @@ func TestDefaultHTTPClientCountsAsUnset(t *testing.T) {
 	if _, custom := customHTTPClient(http.DefaultClient); custom {
 		t.Fatalf("http.DefaultClient must not count as an override")
 	}
-	// The normalization has to happen in retryFromOptions, not just in the
-	// google guard: otherwise the default client displaces sharedClient and the
+	// The normalization has to happen in retryFromOptions: otherwise the default client displaces sharedClient and the
 	// TimeoutMs response-header cap goes with it.
 	if cfg := retryFromOptions(ai.StreamOptions{ProviderRequestOptions: ai.ProviderRequestOptions{TimeoutMs: 1234, HTTPClient: http.DefaultClient}}, nil); cfg.httpClient != nil {
 		t.Fatalf("http.DefaultClient must leave the retry loop on sharedClient, got %#v", cfg.httpClient)
@@ -163,72 +170,5 @@ func TestSendWithRetryFallsBackToSharedClient(t *testing.T) {
 	}
 	if got := sharedClient(1234).Transport.(*http.Transport).ResponseHeaderTimeout; got.Milliseconds() != 1234 {
 		t.Fatalf("shared client header timeout = %v, want 1234ms", got)
-	}
-}
-
-// pi's google adapter throws rather than silently ignoring a custom fetch,
-// because @google/genai cannot accept one. The message is byte-exact.
-func TestGoogleRejectsCustomHTTPClient(t *testing.T) {
-	var reached atomic.Bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reached.Store(true)
-		w.Header().Set("content-type", "text/event-stream")
-		io.WriteString(w, googleSSE)
-	}))
-	defer server.Close()
-
-	model := &ai.Model{
-		ID: "gemini-2.5-flash", Api: ai.APIGoogleGenerativeAI, Provider: "google",
-		BaseURL: server.URL, MaxTokens: 8192,
-	}
-
-	final := StreamGoogle(context.Background(), model, ai.NormalizeContext(injectionContext()), &GoogleOptions{
-		StreamOptions: ai.StreamOptions{ProviderRequestOptions: ai.ProviderRequestOptions{APIKey: "g-key", HTTPClient: &countingClient{inner: server.Client()}}},
-	}).
-		Result()
-
-	if final.StopReason != ai.StopError {
-		t.Fatalf("expected error stop, got %s", final.StopReason)
-	}
-	if final.ErrorMessage != "Custom fetch is not supported by the Google Generative AI adapter" {
-		t.Fatalf("error message wrong: %q", final.ErrorMessage)
-	}
-	if reached.Load() {
-		t.Fatalf("request must not be issued when the override is rejected")
-	}
-}
-
-// The guard precedes the api-key check, as it does in pi: a request carrying
-// both faults reports the fetch error, not the missing key.
-func TestGoogleRejectsCustomHTTPClientBeforeAPIKeyCheck(t *testing.T) {
-	final := StreamGoogle(context.Background(),
-		&ai.Model{ID: "gemini-2.5-flash", Api: ai.APIGoogleGenerativeAI, Provider: "google", MaxTokens: 8192}, ai.NormalizeContext(
-
-			injectionContext()),
-
-		&GoogleOptions{StreamOptions: ai.StreamOptions{ProviderRequestOptions: ai.ProviderRequestOptions{HTTPClient: &countingClient{inner: http.DefaultClient}}}}).
-		Result()
-
-	if final.ErrorMessage != "Custom fetch is not supported by the Google Generative AI adapter" {
-		t.Fatalf("error message wrong: %q", final.ErrorMessage)
-	}
-}
-
-// pi rejects only a fetch that is not globalThis.fetch; http.DefaultClient is
-// the Go stand-in for that default and must stream normally.
-func TestGoogleAcceptsDefaultHTTPClient(t *testing.T) {
-	server := sseServer(t, googleSSE)
-	model := &ai.Model{
-		ID: "gemini-2.5-flash", Api: ai.APIGoogleGenerativeAI, Provider: "google",
-		BaseURL: server.URL, MaxTokens: 8192,
-	}
-
-	final := StreamGoogle(context.Background(), model, ai.NormalizeContext(injectionContext()), &GoogleOptions{
-		StreamOptions: ai.StreamOptions{ProviderRequestOptions: ai.ProviderRequestOptions{APIKey: "g-key", HTTPClient: http.DefaultClient}},
-	}).
-		Result()
-
-	if final.StopReason == ai.StopError {
-		t.Fatalf("default client must be accepted, got error: %s", final.ErrorMessage)
 	}
 }

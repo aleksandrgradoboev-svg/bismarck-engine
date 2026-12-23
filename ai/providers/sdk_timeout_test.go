@@ -21,14 +21,19 @@ import (
 //
 //   - headersTimeout 1000ms, timeoutMs unset (the SDKs' 600s), 2000 or 3000:
 //     every SDK adapter fails at undici's timeout, anthropic "Request timed
-//     out." and both openai loops with openai 7.19.0's own text for
+//     out." and both openai loops with openai's own text for
 //     UND_ERR_HEADERS_TIMEOUT (openaiHeadersTimeoutText);
 //   - timeoutMs 1000 (the tie) or 100: each fails "Request timed out." at
 //     timeoutMs, the SDK's own timer.
 //
+// openai 7.59.0 gives its timeout errors the rejected fetch as their cause,
+// so pi at bd6ea5c9 appends the reason to both openai loops' texts, "Request
+// timed out.: This operation was aborted (20)" at timeoutMs (measured, node
+// v24.18.0); 7.59.0's texts are 7.19.0's.
+//
 // The port shortens undiciHeadersTimeoutMs the same way.
 
-// openaiHeadersTimeoutText is openai 7.19.0's APIConnectionTimeoutError
+// openaiHeadersTimeoutText is openai 7.59.0's APIConnectionTimeoutError
 // message for a fetch whose cause is undici's UND_ERR_HEADERS_TIMEOUT.
 const openaiHeadersTimeoutText = "Request timed out. Node.js fetch timed out waiting for response headers; configure a matching undici fetch and fetchOptions.dispatcher with an Agent whose headersTimeout is at least the SDK timeout."
 
@@ -98,7 +103,10 @@ func TestSDKAdaptersWaitOnUndiciHeadersTimeout(t *testing.T) {
 					APIKey: "k", TimeoutMs: tc.timeoutMs,
 				}})
 				took := time.Since(start)
-				if final.StopReason != ai.StopError || final.ErrorMessage != want {
+				if adapter != "anthropic-messages" {
+					want += ": <reason>"
+				}
+				if final.StopReason != ai.StopError || !sameErrorAsCapturedPi(final.ErrorMessage, want) {
 					t.Fatalf("stream = %s %q after %v; pi: error %q", final.StopReason, final.ErrorMessage, took.Round(time.Millisecond), want)
 				}
 				// Anthropic's text is the same either way: undici's timeout
@@ -114,11 +122,11 @@ func TestSDKAdaptersWaitOnUndiciHeadersTimeout(t *testing.T) {
 // TestSDKAdaptersConnectTimeoutIsNotUndicisHeadersTimeout: only a wait for
 // headers once the request is written is undici's headersTimeout. A TLS
 // handshake that never completes is undici's connect timeout, which openai
-// 7.19.0 words as any other, "Request timed out." — net/http's own TLS
+// words as any other, "Request timed out." — net/http's own TLS
 // handshake timeout (10s, as undici's connect timeout is) stands for it here.
-// Measured against pi at 2b0a123de: an https base URL whose server never
-// answers the handshake fails both openai loops "Request timed out." after
-// 10.5s.
+// Measured against pi at bd6ea5c9: an https base URL whose server never
+// answers the handshake fails both openai loops "Request timed out.: Connect
+// Timeout Error (...) (UND_ERR_CONNECT_TIMEOUT)" after 10s.
 func TestSDKAdaptersConnectTimeoutIsNotUndicisHeadersTimeout(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits on net/http's 10s TLS handshake timeout")
@@ -153,8 +161,8 @@ func TestSDKAdaptersConnectTimeoutIsNotUndicisHeadersTimeout(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			final := streamSDKAdapter(ctx, adapter, "https://"+ln.Addr().String(), ai.StreamOptions{ProviderRequestOptions: ai.ProviderRequestOptions{APIKey: "k"}})
-			if final.StopReason != ai.StopError || final.ErrorMessage != "Request timed out." {
-				t.Fatalf("stream = %s %q; pi: error \"Request timed out.\"", final.StopReason, final.ErrorMessage)
+			if final.StopReason != ai.StopError || !sameErrorAsCapturedPi(final.ErrorMessage, "Request timed out.: Connect Timeout Error") {
+				t.Fatalf("stream = %s %q; pi: error \"Request timed out.: <reason>\"", final.StopReason, final.ErrorMessage)
 			}
 		})
 	}

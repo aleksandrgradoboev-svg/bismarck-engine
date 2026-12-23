@@ -4,7 +4,7 @@
 // this package.
 //
 //   node --experimental-strip-types capture.mts <extraction> <out.json> <sha>
-//   e.g. ... capture.mts <dir> google-stream-events-49681e1b7.json 49681e1b7
+//   e.g. ... capture.mts <dir> google-stream-events-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds `git archive <sha> packages/ai package-lock.json` from the
 // upstream clone, plus a node_modules resolving pi-ai's dependencies (the npm
@@ -126,6 +126,21 @@ const stop = { candidates: [{ content: { parts: [{ text: "!" }], role: "model" }
 const latin1 = (...bytes: number[]) => String.fromCharCode(...bytes);
 const BOM_LATIN1 = latin1(0xef, 0xbb, 0xbf);
 
+// readsJoined is whether this node hands the HTTP chunks that arrived together
+// to one body read. node 26 delivers one chunk per read; node 24 joins what is
+// buffered, as Go's reader does (the same with undici 7.28, 8.5 and 8.12).
+const readsJoined = await (async () => {
+	const probe = net.createServer((sock) => {
+		sock.on("error", () => {});
+		sock.once("data", () => sock.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n1\r\nb\r\n0\r\n\r\n"));
+	});
+	await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+	const response = await fetch(`http://127.0.0.1:${(probe.address() as net.AddressInfo).port}`);
+	const first = await response.body!.getReader().read();
+	probe.close();
+	return first.value!.length === 2;
+})();
+
 const scenarios: Scenario[] = [
 	{
 		// google-raw-stop-reason.test.ts › 'forwards each SDK chunk in order before
@@ -178,8 +193,8 @@ const scenarios: Scenario[] = [
 		segments: [sse("null", "5", '"s"', "true", "false", '[{"candidates":[]}]', "{}", stop)],
 	},
 	{
-		name: "an SSE-framed error event is observed and the stream continues",
-		note: "parity-sweep-2 F3 once recorded that this throws; @google/genai only checks whole body reads that are bare JSON",
+		name: "an SSE-framed error event throws",
+		note: "@google/genai checks each data: payload for an error since 3.x; 2.21.0 checked only whole body reads and read on",
 		framing: "close",
 		headers: eventStream,
 		segments: [
@@ -188,11 +203,95 @@ const scenarios: Scenario[] = [
 	},
 	{
 		name: "an SSE-framed error event as the last event",
-		note: "an error event with nothing after it: no throw, so the stream ends without a finish reason",
+		note: "an error event with nothing after it throws too",
 		framing: "close",
 		headers: eventStream,
 		segments: [
 			sse(text("partial"), '{"error":{"code":429,"message":"quota exceeded","status":"RESOURCE_EXHAUSTED"}}'),
+		],
+	},
+	{
+		name: "SSE-framed errors the check passes over",
+		note: "a code that is not a number from 400 up to 600, or an error that is not an object",
+		framing: "close",
+		headers: eventStream,
+		segments: [
+			sse(
+				'{"error":{"code":"429","status":"S"}}',
+				'{"error":{"code":[429]}}',
+				'{"error":{"code":399}}',
+				'{"error":{"code":600}}',
+				'{"error":[{"code":429}]}',
+				'{"error":"429"}',
+				'{"error":null}',
+				'{"error":{"status":"NO_CODE"}}',
+				stop,
+			),
+		],
+	},
+	{
+		name: "an SSE-framed error beside candidates throws before the chunk is seen",
+		framing: "close",
+		headers: eventStream,
+		segments: [sse('{"candidates":[{"content":{"parts":[{"text":"x"}]}}],"\\u0065rror":{"code":4.5e2}}', stop)],
+	},
+	{
+		name: "a stream with no chunks",
+		framing: "close",
+		headers: eventStream,
+		segments: [": nothing\n\n"],
+	},
+	{
+		name: "a stream with one chunk and no finish reason",
+		framing: "close",
+		headers: eventStream,
+		segments: [sse(text("x"))],
+	},
+	{
+		name: "a blocked prompt",
+		framing: "close",
+		headers: eventStream,
+		segments: [
+			sse(
+				'{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT","safetyRatings":[{"category":"HARM_CATEGORY_SEXUALLY_EXPLICIT","probability":"HIGH"}]}}',
+				'{"promptFeedback":{"blockReason":"OTHER"}}',
+			),
+		],
+	},
+	{
+		name: "a blocked prompt with a message and several ratings",
+		framing: "close",
+		headers: eventStream,
+		segments: [
+			sse(
+				'{"promptFeedback":{"blockReason":"SAFETY","blockReasonMessage":"Blocked by policy","safetyRatings":[{"category":"A","probability":"HIGH"},{"probability":"LOW"},{"category":"B"}]}}',
+			),
+		],
+	},
+	{
+		name: "a blocked prompt whose ratings name no category",
+		framing: "close",
+		headers: eventStream,
+		segments: [sse('{"promptFeedback":{"blockReason":"SAFETY","safetyRatings":[{"probability":"LOW"}]}}')],
+	},
+	{
+		name: "a blocked prompt with a null rating",
+		framing: "close",
+		headers: eventStream,
+		segments: [sse('{"promptFeedback":{"blockReason":"SAFETY","safetyRatings":[null]}}')],
+	},
+	{
+		name: "prompt feedback beside a finished reply",
+		framing: "close",
+		headers: eventStream,
+		segments: [sse('{"promptFeedback":{"blockReason":"SAFETY"}}', text("x"), stop)],
+	},
+	{
+		name: "a continuation token",
+		framing: "close",
+		headers: eventStream,
+		segments: [
+			sse('{"candidates":[{"continuationToken":"tok","urlContextMetadata":{},"content":{"parts":[{"text":"x"}]},"finishReason":"CONTINUATION"}]}'),
 		],
 	},
 	{
@@ -943,9 +1042,13 @@ const scenarios: Scenario[] = [
 		segments: [sse(text("x")) + '{"error":{"code":500,"message":"internal","status":"INTERNAL"}}'],
 	},
 	{
-		name: "divergence: HTTP chunks that arrive in one read",
-		divergence: "undici hands the SDK one HTTP chunk per body read even when several arrive in one TCP segment, so pi checks the bare-JSON chunk alone and throws ApiError; Go's chunked reader returns every buffered chunk in one Read, so the port checks the event and the error together, finds no JSON and ends with \"Incomplete JSON segment at the end\"",
-		divergentFields: ["stop"],
+		name: readsJoined ? "HTTP chunks that arrive in one read" : "divergence: HTTP chunks that arrive in one read",
+		...(readsJoined
+			? { note: "node 24 joins the chunks into one read as Go does; node 26 reads them one at a time, and there pi throws the bare JSON error's ApiError (docs/UPSTREAM.md D86)" }
+			: {
+					divergence: "node 26 hands the SDK one HTTP chunk per body read even when several arrive in one TCP segment, so pi checks the bare-JSON chunk alone and throws ApiError; Go's chunked reader returns every buffered chunk in one Read, so the port checks the event and the error together, finds no JSON and ends with \"Incomplete JSON segment at the end\"",
+					divergentFields: ["stop"],
+				}),
 		framing: "chunked",
 		oneWrite: true,
 		headers: eventStream,

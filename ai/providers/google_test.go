@@ -344,7 +344,7 @@ func TestGoogleConvertToolsAlwaysUsesJsonSchema(t *testing.T) {
 		if useParameters(modelID) {
 			t.Fatalf("useParameters(%q) must be false to match pi (always parametersJsonSchema)", modelID)
 		}
-		tools, err := googleTools([]ai.Tool{{Name: "t", Description: "d", Parameters: schema}}, useParameters(modelID), supportsGoogleStrictToolSampling(modelID))
+		tools, err := googleTools([]ai.Tool{{Name: "t", Description: "d", Parameters: schema}}, useParameters(modelID), supportsGoogleStrictToolSampling(&ai.Model{ID: modelID}))
 		if err != nil {
 			t.Fatalf("googleTools: %v", err)
 		}
@@ -821,35 +821,22 @@ func TestGoogleEmptyStringTextPartIsPresent(t *testing.T) {
 
 // --- F3: mid-stream error chunks + truncated streams ---
 
-// TestGoogleSSEErrorEventDoesNotFailStream: @google/genai 2.21.0 checks for an
-// {"error":...} payload only when a whole body read is bare JSON
-// (processStreamResponse); a data: event is parsed and converted by
-// generateContentResponseFromMldev, which keeps no "error" field, so pi sees an
-// empty chunk and reads on. Measured by testdata/google-stream-events
-// (scenarios "an SSE-framed error event ..."). parity-sweep-2 F3 had recorded
-// the opposite as SDK behaviour.
-func TestGoogleSSEErrorEventDoesNotFailStream(t *testing.T) {
-	errEvent := "data: {\"error\":{\"code\":429,\"message\":\"quota exceeded\",\"status\":\"RESOURCE_EXHAUSTED\"}}\n\n"
-	text := func(s string) string {
-		return "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"" + s + "\"}]}}]}\n\n"
+// TestGoogleSSEErrorEventFailsStream: @google/genai 3.6.1 checks every data:
+// payload for an {"error":{code}} of its own before yielding it
+// (throwIfStreamErrorChunk), where 2.21.0 read on. Measured by
+// testdata/google-stream-events (scenarios "an SSE-framed error event ...").
+func TestGoogleSSEErrorEventFailsStream(t *testing.T) {
+	sse := "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"before\"}]}}]}\n\n" +
+		"data: {\"error\":{\"code\":429,\"message\":\"quota exceeded\",\"status\":\"RESOURCE_EXHAUSTED\"}}\n\n" +
+		"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"after\"}]},\"finishReason\":\"STOP\"}]}\n\n"
+	final := googleServe(t, "gemini-2.5-flash", sse).Result()
+	want := `got status: RESOURCE_EXHAUSTED. {"error":{"code":429,"message":"quota exceeded","status":"RESOURCE_EXHAUSTED"}}`
+	if final.StopReason != ai.StopError || final.ErrorMessage != want {
+		t.Fatalf("got %s %q, want error %q", final.StopReason, final.ErrorMessage, want)
 	}
-	stop := "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}]},\"finishReason\":\"STOP\"}]}\n\n"
-
-	t.Run("the stream reads on", func(t *testing.T) {
-		final := googleServe(t, "gemini-2.5-flash", text("before ")+errEvent+text("after")+stop).Result()
-		if final.StopReason != ai.StopStop {
-			t.Fatalf("stop reason %s (%s), want stop", final.StopReason, final.ErrorMessage)
-		}
-		if got := final.Content[0].(ai.TextContent).Text; got != "before after!" {
-			t.Fatalf("text %q, want %q", got, "before after!")
-		}
-	})
-	t.Run("as the last event", func(t *testing.T) {
-		final := googleServe(t, "gemini-2.5-flash", text("partial")+errEvent).Result()
-		if final.StopReason != ai.StopError || final.ErrorMessage != "Google stream ended without a finish reason" {
-			t.Fatalf("got %s %q, want error %q", final.StopReason, final.ErrorMessage, "Google stream ended without a finish reason")
-		}
-	})
+	if got := final.Content[0].(ai.TextContent).Text; got != "before" {
+		t.Fatalf("text %q, want %q", got, "before")
+	}
 }
 
 func TestGoogleTruncatedStreamFails(t *testing.T) {
@@ -912,16 +899,14 @@ func TestGoogleGenerationConfigAlwaysSent(t *testing.T) {
 	}
 }
 
-// --- F4c: an xhigh that maps to nothing Google understands is an error ---
+// --- F4c: a level that maps to nothing Google understands is an error ---
 //
-// This used to assert the opposite: xhigh fell through both getThinkingLevel and
-// getGoogleBudget, producing thinkingConfig:{includeThoughts:true} with neither
-// key. Upstream af2c35223 resolves the level through the map first and rejects
-// anything that lands outside Google's four standard levels, so a
-// self-referential entry like xhigh -> "xhigh" now fails the request instead of
-// silently sending an under-specified thinkingConfig.
+// Upstream af2c35223 resolves the level through the map first and rejects
+// anything that lands outside Google's levels, instead of silently sending an
+// under-specified thinkingConfig. xhigh is one of those levels since 001ffff32
+// (TestGoogleThinkingConfigMatchesPi).
 
-func TestGoogleXHighUnmappedIsRejected(t *testing.T) {
+func TestGoogleUnmappableLevelIsRejected(t *testing.T) {
 	requested := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requested = true
@@ -931,7 +916,7 @@ func TestGoogleXHighUnmappedIsRejected(t *testing.T) {
 	defer server.Close()
 	// Model advertises xhigh (thinkingLevelMap presence makes it a supported
 	// level) so clampThinkingLevel keeps it instead of clamping to high.
-	xhigh := "xhigh"
+	xhigh := "extreme"
 	model := &ai.Model{
 		ID: "gemini-3-pro-preview", Api: ai.APIGoogleGenerativeAI, Provider: "google",
 		BaseURL: server.URL, Reasoning: true,
@@ -945,7 +930,7 @@ func TestGoogleXHighUnmappedIsRejected(t *testing.T) {
 	if msg.StopReason != ai.StopError {
 		t.Fatalf("want stopReason error, got %q", msg.StopReason)
 	}
-	want := "Unsupported Google thinking level mapping for google/gemini-3-pro-preview: xhigh -> xhigh"
+	want := "Unsupported Google thinking level mapping for google/gemini-3-pro-preview: xhigh -> extreme"
 	if msg.ErrorMessage != want {
 		t.Fatalf("want %q, got %q", want, msg.ErrorMessage)
 	}
@@ -1023,7 +1008,8 @@ func TestGoogleNeverCallsOnResponse(t *testing.T) {
 // TestGoogleRefusedConnectionFailsFetch: a request that gets no response
 // fails as fetch rejects it in pi, with undici's "fetch failed" and no start
 // event, not with net/http's error text. Measured against pi's stream at
-// 8676a0dcd (node v26.4.0): a closed port gives [error] "fetch failed". The
+// 8676a0dcd (node v26.4.0): a closed port gives [error] "fetch failed", with
+// the reason after it since 4c992154 (TestStreamAbortMatchesPi). The
 // malformed-response case is the capture's "a malformed response fails the
 // fetch".
 func TestGoogleRefusedConnectionFailsFetch(t *testing.T) {
@@ -1041,8 +1027,8 @@ func TestGoogleRefusedConnectionFailsFetch(t *testing.T) {
 		types = append(types, string(ev.Type))
 	}
 	final := stream.Result()
-	if !slices.Equal(types, []string{"error"}) || final.StopReason != ai.StopError || final.ErrorMessage != "fetch failed" {
-		t.Fatalf("stream %v, stop %s %q; pi: [error], error \"fetch failed\"", types, final.StopReason, final.ErrorMessage)
+	if !slices.Equal(types, []string{"error"}) || final.StopReason != ai.StopError || !sameErrorAsCapturedPi(final.ErrorMessage, "fetch failed: <reason>") {
+		t.Fatalf("stream %v, stop %s %q; pi: [error], error \"fetch failed: <reason>\"", types, final.StopReason, final.ErrorMessage)
 	}
 }
 
@@ -1091,8 +1077,8 @@ func TestGoogleHeadersTimeoutFailsFetch(t *testing.T) {
 		types = append(types, string(ev.Type))
 	}
 	final := stream.Result()
-	if !slices.Equal(types, []string{"error"}) || final.StopReason != ai.StopError || final.ErrorMessage != "fetch failed" {
-		t.Fatalf("stream %v, stop %s %q; pi: [error], error \"fetch failed\"", types, final.StopReason, final.ErrorMessage)
+	if !slices.Equal(types, []string{"error"}) || final.StopReason != ai.StopError || !sameErrorAsCapturedPi(final.ErrorMessage, "fetch failed: <reason>") {
+		t.Fatalf("stream %v, stop %s %q; pi: [error], error \"fetch failed: <reason>\"", types, final.StopReason, final.ErrorMessage)
 	}
 }
 
@@ -1345,15 +1331,50 @@ func TestGoogleRequiresToolCallID(t *testing.T) {
 		{"gemini-3.6-flash", true},
 		{"gemini-live-3-flash", true},
 		{"gemini-30-pro", true},
-		{"GEMINI-3-PRO", true}, // getGeminiMajorVersion lowercases first
+		{"GEMINI-3-PRO", true},        // getGeminiMajorVersion lowercases first
+		{"google/gemini-3-pro", true}, // a proxy's id (upstream fe8a6f5dc)
+		{"models/gemini-2.5-pro", false},
 		{"gemini3-pro", false},
 		{"claude-sonnet-4-5", true},
 		{"gpt-oss-120b", true},
 		{"other-model", false},
 	}
 	for _, c := range cases {
-		if got := requiresToolCallID(c.modelID); got != c.want {
+		if got := requiresToolCallID(&ai.Model{ID: c.modelID}); got != c.want {
 			t.Errorf("requiresToolCallID(%q) = %v, want %v", c.modelID, got, c.want)
+		}
+	}
+}
+
+// TestGoogleCompatOverridesTheID is google-shared's compat halves of
+// ab4f5645a and fe8a6f5dc; thinkingConfig's is TestGoogleThinkingConfigMatchesPi.
+func TestGoogleCompatOverridesTheID(t *testing.T) {
+	model := func(id, compat string) *ai.Model { return &ai.Model{ID: id, Compat: json.RawMessage(compat)} }
+	for _, c := range []struct {
+		model       *ai.Model
+		ids, strict bool
+	}{
+		{model("my-model", `{}`), false, false},
+		{model("my-model", `{"requiresToolCallId":true,"supportsStrictMode":true}`), true, true},
+		{model("google/gemini-3-pro", `{}`), true, true},
+		{model("google/gemini-3-pro", `{"requiresToolCallId":false,"supportsStrictMode":false}`), false, false},
+	} {
+		if got := requiresToolCallID(c.model); got != c.ids {
+			t.Errorf("requiresToolCallID(%s %s) = %v, want %v", c.model.ID, c.model.Compat, got, c.ids)
+		}
+		if got := supportsGoogleStrictToolSampling(c.model); got != c.strict {
+			t.Errorf("supportsGoogleStrictToolSampling(%s %s) = %v, want %v", c.model.ID, c.model.Compat, got, c.strict)
+		}
+	}
+}
+
+// TestGoogleReplaysURLSafeSignatures: upstream 5531da4d6 (#12689).
+func TestGoogleReplaysURLSafeSignatures(t *testing.T) {
+	for sig, want := range map[string]bool{
+		"YWJjZA==": true, "ab-_": true, "a-b_c+/=": true, "abc": false, "ab*d": false, "": false,
+	} {
+		if got := isValidThoughtSignature(sig); got != want {
+			t.Errorf("isValidThoughtSignature(%q) = %v, want %v", sig, got, want)
 		}
 	}
 }

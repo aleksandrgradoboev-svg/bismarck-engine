@@ -1,12 +1,17 @@
 package providers
 
 import (
+	"cmp"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
 // errInvalidURL is the TypeError `new URL(...)` throws for a URL the WHATWG
@@ -32,6 +37,138 @@ func sdkJoinURL(base, path string) string {
 	return base + path
 }
 
+// openaiRequestURL is the URL openai 7.59.0's buildURL makes of a base URL and
+// an endpoint path, as fetch sends it. A base URL with a query — a gateway
+// that wants "?api-version=…" on every request — has the path joined to its
+// path, and its query put after it, re-encoded:
+//
+//   - Object.fromEntries of the base's search params, so one value for each
+//     name (the last), array-index names first, written by the SDK's qs with
+//     everything but RFC 3986's unreserved characters percent-encoded;
+//   - or, when a name repeats, URLSearchParams' own encoding (a space is "+"),
+//     the names given once first and then every value of the repeated ones.
+//
+// Any fragment is dropped. A base URL without a "?" is joined as a string
+// (sdkJoinURL).
+func openaiRequestURL(base, path string) (string, error) {
+	if !strings.Contains(base, "?") {
+		return requestURL(sdkJoinURL(base, path))
+	}
+	parsed, err := requestURL(base)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(parsed)
+	if err != nil {
+		return "", errInvalidURL
+	}
+	params := parseURLSearchParams(u.RawQuery)
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	joined, err := requestURL(sdkJoinURL(u.String(), path))
+	if err != nil || len(params) == 0 {
+		return joined, err
+	}
+	count := map[string]int{}
+	var once []urlSearchParam // Object.fromEntries: a name's first place, its last value
+	for _, p := range params {
+		if count[p.name]++; count[p.name] == 1 {
+			once = append(once, p)
+			continue
+		}
+		once[slices.IndexFunc(once, func(o urlSearchParam) bool { return o.name == p.name })].value = p.value
+	}
+	slices.SortStableFunc(once, func(a, b urlSearchParam) int {
+		an, aIndex := jstext.ArrayIndexKey(a.name)
+		bn, bIndex := jstext.ArrayIndexKey(b.name)
+		switch {
+		case aIndex && bIndex:
+			return cmp.Compare(an, bn)
+		case aIndex:
+			return -1
+		case bIndex:
+			return 1
+		}
+		return 0
+	})
+	encode := rfc3986Encode
+	if len(once) < len(params) {
+		encode = formEncode
+		once = slices.DeleteFunc(once, func(p urlSearchParam) bool { return count[p.name] > 1 })
+		for _, p := range params {
+			if count[p.name] > 1 {
+				once = append(once, p)
+			}
+		}
+	}
+	pairs := make([]string, len(once))
+	for i, p := range once {
+		pairs[i] = encode(p.name) + "=" + encode(p.value)
+	}
+	return joined + "?" + strings.Join(pairs, "&"), nil
+}
+
+type urlSearchParam struct{ name, value string }
+
+// parseURLSearchParams is `new URLSearchParams(query)`: "&"-separated pairs,
+// empty ones skipped, split at the first "=", "+" a space, percent escapes
+// decoded where they are whole and left where they are not, the bytes read as
+// UTF-8 with U+FFFD for what is not.
+func parseURLSearchParams(query string) []urlSearchParam {
+	decode := func(s string) string {
+		out := make([]byte, 0, len(s))
+		for i := 0; i < len(s); i++ {
+			switch {
+			case s[i] == '+':
+				out = append(out, ' ')
+			case s[i] == '%' && i+2 < len(s):
+				if b, err := hex.DecodeString(s[i+1 : i+3]); err == nil {
+					out = append(out, b[0])
+					i += 2
+					continue
+				}
+				out = append(out, '%')
+			default:
+				out = append(out, s[i])
+			}
+		}
+		return jstext.DecodeUTF8(out)
+	}
+	var params []urlSearchParam
+	for _, pair := range strings.Split(query, "&") {
+		if pair == "" {
+			continue
+		}
+		name, value, _ := strings.Cut(pair, "=")
+		params = append(params, urlSearchParam{decode(name), decode(value)})
+	}
+	return params
+}
+
+// rfc3986Encode percent-encodes every byte of s but RFC 3986's unreserved
+// characters, as the SDK's qs writes a name or a value.
+func rfc3986Encode(s string) string { return percentEncodeBut(s, "-._~") }
+
+// formEncode is the application/x-www-form-urlencoded serializer's encoding of
+// a name or a value, URLSearchParams.toString()'s: a space is "+".
+func formEncode(s string) string {
+	return strings.ReplaceAll(percentEncodeBut(s, "*-._ "), " ", "+")
+}
+
+// percentEncodeBut percent-encodes every byte of s but ASCII letters, digits
+// and the bytes of keep.
+func percentEncodeBut(s, keep string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte(keep, c) >= 0 {
+			b.WriteByte(c)
+			continue
+		}
+		fmt.Fprintf(&b, "%%%02X", c)
+	}
+	return b.String()
+}
+
 // requestURL is the URL a request an adapter built from rawURL is sent to:
 // what pi's `new URL(rawURL)` — the WHATWG URL parser, which every adapter's
 // request URL goes through — makes of it, as net/url can hold it; or
@@ -48,7 +185,8 @@ func sdkJoinURL(base, path string) string {
 // (testdata/base-url tags each measured case): dot segments stay in the path,
 // an IPv4 shorthand or a part past 255 is a host name, a pipe in the path is
 // escaped, a malformed percent escape or a space in the userinfo is refused,
-// and a query or fragment in the base URL stays where the string puts it.
+// and a query or fragment in the base URL stays where the string puts it
+// (openaiRequestURL moves it for the openai adapters).
 func requestURL(rawURL string) (string, error) {
 	u, err := url.Parse(whatwgURLInput(rawURL))
 	if err != nil || u.Scheme == "" {

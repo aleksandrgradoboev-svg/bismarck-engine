@@ -23,7 +23,13 @@ import (
 
 // streamAbortCaptureFile is written by testdata/stream-abort/capture.mts,
 // which streams pi's adapters from source at the named sha.
-const streamAbortCaptureFile = "testdata/stream-abort/stream-abort-2b0a123de.json"
+const streamAbortCaptureFile = "testdata/stream-abort/stream-abort-bd6ea5c9.json"
+
+// streamAbortNode26File holds the runs whose outcome hangs on how node splits
+// body reads, as captured under node 26, which reads one HTTP chunk at a time:
+// "an abort from the callback with the next read already in". node 24, which
+// ran the capture above, joins the chunks into one read (ReadsJoined).
+const streamAbortNode26File = "testdata/stream-abort/stream-abort-node26-2b0a123de.json"
 
 // streamAbortRun is one row of the capture: how pi's adapter ended a stream
 // whose signal aborted once the request was on its way, or whose connection
@@ -37,8 +43,11 @@ type streamAbortRun struct {
 	Status int `json:"status"`
 	// RetryAfter is the retry-after header a retryable error carried, and
 	// MaxRetries the maxRetries the run streamed with.
-	RetryAfter   string   `json:"retryAfter"`
-	MaxRetries   int      `json:"maxRetries"`
+	RetryAfter string `json:"retryAfter"`
+	MaxRetries int    `json:"maxRetries"`
+	// ReadsJoined is set when node handed the segments, sent together, to one
+	// body read.
+	ReadsJoined  bool     `json:"readsJoined"`
 	Segments     []string `json:"segments"`
 	Observed     []string `json:"observed"`
 	Events       []string `json:"events"`
@@ -91,20 +100,24 @@ func serveRawOnce(t *testing.T, reply string) string {
 
 func loadStreamAbortCapture(t *testing.T) []streamAbortRun {
 	t.Helper()
-	raw, err := os.ReadFile(streamAbortCaptureFile)
-	if err != nil {
-		t.Fatalf("read %s: %v (regenerate it with testdata/stream-abort/capture.mts)", streamAbortCaptureFile, err)
+	var runs []streamAbortRun
+	for _, file := range []string{streamAbortCaptureFile, streamAbortNode26File} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v (regenerate it with testdata/stream-abort/capture.mts)", file, err)
+		}
+		var capture struct {
+			Runs []streamAbortRun `json:"runs"`
+		}
+		if err := json.Unmarshal(raw, &capture); err != nil {
+			t.Fatalf("decode %s: %v", file, err)
+		}
+		if len(capture.Runs) == 0 {
+			t.Fatalf("%s has no runs", file)
+		}
+		runs = append(runs, capture.Runs...)
 	}
-	var capture struct {
-		Runs []streamAbortRun `json:"runs"`
-	}
-	if err := json.Unmarshal(raw, &capture); err != nil {
-		t.Fatalf("decode %s: %v", streamAbortCaptureFile, err)
-	}
-	if len(capture.Runs) == 0 {
-		t.Fatalf("%s has no runs", streamAbortCaptureFile)
-	}
-	return capture.Runs
+	return runs
 }
 
 // heldBody is a response body the way net/http delivers one whose server
@@ -283,14 +296,26 @@ func observedTypes(observed *[]string, onEvent func(seen int)) func(any, *ai.Mod
 	}
 }
 
-// sameErrorAsCapturedPi compares an error message with one captured from pi
-// before upstream 4c992154, which appends the reason to the SDKs' "Connection
-// error." (withCauseDetail). Since then pi's reason is undici's text and the
-// port's is net/http's, which no capture can make equal: the SDK's text must
-// match, and a reason must follow it.
+// sameErrorAsCapturedPi compares an error message with one captured from pi.
+// Since upstream 4c992154 pi appends the reason to a connection failure's
+// generic text (withCauseDetail): the SDKs' "Connection error.", the openai
+// SDK's "Request timed out." and undici's "fetch failed" and "terminated". pi's reason is undici's text and the port's
+// is the transport's, which no capture can make equal: the generic text must
+// match, and a reason must follow it exactly where pi has one. A capture that
+// predates the commit has "Connection error." alone, and there a reason must
+// still follow it. The others stand alone where pi has them alone: anthropic's
+// timeout, and pi-messages, which adds no reason.
 func sameErrorAsCapturedPi(got, pi string) bool {
-	if pi == errAPIConnection.Error() {
-		return strings.HasPrefix(got, pi+": ") && len(got) > len(pi)+2
+	for _, generic := range []string{
+		errAPIConnection.Error(), errOpenAIHeadersTimeout.Error(), errAPIConnectionTimeout.Error(), "fetch failed", "terminated",
+	} {
+		if pi != generic && !strings.HasPrefix(pi, generic+": ") {
+			continue
+		}
+		if pi == generic && pi != errAPIConnection.Error() {
+			return got == pi
+		}
+		return strings.HasPrefix(got, generic+": ") && len(got) > len(generic)+2
 	}
 	return got == pi
 }
@@ -360,7 +385,7 @@ func drain(stream *ai.AssistantMessageEventStream) ([]string, *ai.AssistantMessa
 // "terminated". A custom fetch is pi's caller's: its rejection and its body's
 // errors are its own, abort or no abort, and a body that ignores the abort is
 // read on to its end by pi-messages, which never checks the signal. The openai
-// SDK (7.19.0) checks its signal before every line and races each body read
+// SDK checks its signal before every line and races each body read
 // against it, so both openai loops dispatch nothing after the abort — not what
 // the read in hand still holds — and end on a custom body that ignores it,
 // whether that body delivers on or hangs.
@@ -390,7 +415,11 @@ func TestStreamAbortMatchesPi(t *testing.T) {
 				opts.HTTPClient = heldDoer{ownClientBody(ctx, &heldBody{ctx: ctx, segments: slices.Clone(run.Segments), cancelOnHold: cancel})}
 			case "an abort from the callback with events left in its read", "an abort from the callback on its read's last event",
 				"an abort from the callback with the next read already in":
-				opts.HTTPClient = heldDoer{ownClientBody(ctx, &heldBody{ctx: ctx, segments: slices.Clone(run.Segments)})}
+				segments := slices.Clone(run.Segments)
+				if run.ReadsJoined {
+					segments = []string{strings.Join(segments, "")}
+				}
+				opts.HTTPClient = heldDoer{ownClientBody(ctx, &heldBody{ctx: ctx, segments: segments})}
 			case "an abort from the callback on the last event of a body already complete":
 				// The server writes the head, each segment as an HTTP chunk and
 				// the terminating chunk in one write, and holds the connection:

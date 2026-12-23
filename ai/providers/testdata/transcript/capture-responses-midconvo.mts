@@ -3,7 +3,7 @@
 // openai_responses_midconvo_test.go.
 //
 //   node --experimental-strip-types capture-responses-midconvo.mts <extraction> <out.json> <sha>
-//   e.g. ... capture-responses-midconvo.mts <dir> responses-midconvo-e3bc05e8.json e3bc05e8
+//   e.g. ... capture-responses-midconvo.mts <dir> responses-midconvo-bd6ea5c9.json bd6ea5c9
 //
 // <extraction> holds packages/ai at <sha> (`git archive <sha> packages/ai` from
 // the upstream clone) and a node_modules resolving pi-ai's dependencies at the

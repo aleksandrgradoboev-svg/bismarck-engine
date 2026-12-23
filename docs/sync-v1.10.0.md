@@ -20,12 +20,10 @@ Files: `utils/retry.ts`, `utils/provider-retry.ts`, `utils/overflow.ts`, `utils/
 | `51ba3ab5` | the backoff sleep removes its abort listener | — | n/a: `RetryAssistantCall` waits on a timer and `ctx.Done()` and stops the timer; nothing is left registered |
 | `32c7f6d7` | `request_too_large` only as a whole code | `ai/overflow.go` | ported; the lookaround classes are kept out of `(?i)` (RE2 folds U+212A and U+017F into them, JavaScript without "u" does not: checked against node) |
 | `e2e8a4fb` | OpenCode Go "decoded body exceeds N bytes" is an overflow | `ai/overflow.go` | ported, with pi's case; it also asserts the text is retryable, which is why overflow is checked first (`durable/harness` generation does) |
-| `4c992154` | "Connection error." keeps the deepest cause (`withCauseDetail`) | `ai/providers/retry.go` | ported for anthropic and both openai loops. **DIVERGENCE:** the reason is the `url.Error`'s `Err` (a refused dial's `*net.OpError` with its address, the counterpart of undici's socket error), not the bottom of the chain, which only loses words in Go; no Node code is added. The stream-abort, abort-before-response and base-url captures predate it and read the bare text: their rows now require the SDK's text and a reason after it (`sameErrorAsCapturedPi`); pi's reason is undici's text and can never equal net/http's |
-| `8a57d42a` | `onResponse` for every attempt that failed with an HTTP status | `ai/providers/retry.go` + four adapters | ported. Oracle `ai/providers/testdata/error-response/error-response-bd6ea5c9.json`, written for it: real pi's four adapters at bd6ea5c9 with the SDKs its lockfile pins (the npm build of pi-ai 1.10.0, integrity checked) against a loopback server, 20 runs; the script on bd6ea5c9 with 8a57d42a's hunks reverted reports nothing and differs in all 20. The older oracles' error rows (anthropic on-response, openai-stream http-400 and null body at 500) are answered there; the strict-tools fallback expects `[400 200]`, as pi's own case. **Skipped row:** google with a custom fetch, which pi's adapter takes since `f72f799a`, not ported |
+| `4c992154` | "Connection error." keeps the deepest cause (`withCauseDetail`) | `ai/providers/retry.go` | ported for anthropic and both openai loops. **DIVERGENCE:** the reason is the `url.Error`'s `Err` (a refused dial's `*net.OpError` with its address, the counterpart of undici's socket error), not the bottom of the chain, which only loses words in Go; no Node code is added. The stream-abort, abort-before-response and base-url captures predate it and read the bare text: their rows now require the SDK's text and a reason after it (`sameErrorAsCapturedPi`); pi's reason is undici's text and can never equal net/http's. Extended in §12 to google, `terminated`, `fetch failed` and openai's timeouts |
+| `8a57d42a` | `onResponse` for every attempt that failed with an HTTP status | `ai/providers/retry.go` + four adapters | ported. Oracle `ai/providers/testdata/error-response/error-response-bd6ea5c9.json`, written for it: real pi's four adapters at bd6ea5c9 with the SDKs its lockfile pins (the npm build of pi-ai 1.10.0, integrity checked) against a loopback server, 20 runs; the script on bd6ea5c9 with 8a57d42a's hunks reverted reports nothing and differs in all 20. The older oracles' error rows (anthropic on-response, openai-stream http-400 and null body at 500) are answered there; the strict-tools fallback expects `[400 200]`, as pi's own case. Its google row with a custom fetch runs since §12 |
 
-The openai-stream oracle stays at e3bc05e8 (openai 7.19.0): bd6ea5c9 pins openai 7.59.0, whose
-chat stream decoder reads differently (`finish_reason: null` on deltas), so reshooting it means
-porting the SDK step first. That is its own task, with `@google/genai` 2.21 → 3.6.1.
+The openai-stream oracle followed with the SDK step (§12).
 
 Not in this batch, from the same files: none left.
 
@@ -375,3 +373,38 @@ What differs from pi:
 
 `codemodetool/testdata/description` holds pi's own sections, descriptions, hidden declarations and
 direct-call errors for seven loadouts; `capture.mjs` takes them.
+
+## 12. Provider SDKs: openai 7.59.0, @google/genai 3.6.1 (2026-12-23)
+
+Files: `packages/ai/src/api/{google-generative-ai,google-shared,openai-completions,openai-responses,
+openai-responses-shared}.ts`, `models.ts`, and the SDKs' own sources, 7.19.0 → 7.59.0 and
+2.21.0 → 3.6.1. @anthropic-ai/sdk moved 0.124.0 → 0.129.0 with nothing to port in what is captured.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `f72f799a4` | google takes a custom fetch; `CONTINUATION` is `length`, five new finish reasons are errors | `google.go` | ported; the custom client's errors and body are its own, as for the other adapters |
+| `117eac3a0` | a blocked prompt says so; an unfinished stream says how many chunks came | `google.go` | ported |
+| `001ffff32` | `xhigh` thinking: `XHIGH` for a level model, the high budget for a budget one | `google.go` | ported |
+| `fe8a6f5dc`, `ab4f5645a` | Gemini 3+ found after an id's prefix; `compat.{thinkingConfig,requiresToolCallId,supportsStrictMode}` over the id | `google.go` `googleCompat` | ported; the embedded catalog sets none of the flags until its next refresh, and the id decides until then |
+| `5531da4d6` | URL-safe base64 thought signatures are replayed | `google.go` | ported |
+| `03de604b8` | reasoning items OpenAI withheld are recorded as the `openai_input_transformations` diagnostic | `openai_responses.go` | ported, without Codex |
+| `69a699348` | replayed tool calls carry `status: "completed"` | `openai_responses.go` | ported |
+| `c5d397835` | `session-id` instead of `session_id` on responses | `openai_responses.go` | ported; completions keeps `session_id`, as pi's does |
+| `ccda1f74b` | output is priced `rate * tokens / 1e6`, a last bit from before | `ai/models.go` | ported; `imageOutput` prices image models, which the engine does not have |
+| openai SDK | a chat choice without `finish_reason` has `null`; a base URL's query follows the endpoint path, re-encoded; timeout errors carry a cause, so pi appends the reason | `openai.go`, `fetch_url.go`, `retry.go` | ported |
+| genai SDK | an error in any `data:` payload fails the stream, not only a bare JSON read; `continuationToken` is a known candidate member | `google.go` | ported |
+
+What changes for a host:
+
+- `OnProviderStreamEvent` gets chat chunks with `"finish_reason": null` where the wire had none.
+- An openai base URL with a query (`?api-version=...`) now works: the path no longer lands in it.
+- `StreamOptions.HTTPClient` is used by google-generative-ai, which refused it before.
+- Error texts are longer: `terminated: <reason>`, `fetch failed: <reason>`, `Request timed out.:
+  <reason>` (openai). pi-messages reports `terminated` and `fetch failed` alone, as pi does.
+
+Oracles taken again at bd6ea5c9 with the SDKs its lockfile pins: openai-stream, google-stream-events,
+google-thinking, base-url, stream-abort, jstrim, responses-midconvo; from the published 1.10.0 build:
+service-tier and calculate-cost. The others in `testdata` keep the versions they name. They ran on
+node 24, which joins HTTP chunks that arrive together into one body read where node 26 reads them one
+at a time (D86): the rows that hang on it are kept from node 26 in
+`stream-abort-node26-2b0a123de.json`.

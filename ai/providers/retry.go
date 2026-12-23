@@ -115,7 +115,7 @@ func retryFromOptions(o ai.StreamOptions, providerError func(status int, body []
 // overrides the provider default, and returns it. pi blesses
 // `fetch === globalThis.fetch` as equivalent to unset, so http.DefaultClient —
 // the Go stand-in for that default — must mean "unset" everywhere, not just in
-// the google adapter's guard.
+// the google adapter.
 func customHTTPClient(c ai.HTTPDoer) (ai.HTTPDoer, bool) {
 	if c == nil || c == ai.HTTPDoer(http.DefaultClient) {
 		return nil, false
@@ -437,9 +437,36 @@ func readFetchErrorBody(ctx context.Context, body io.Reader) ([]byte, error) {
 func undiciFetchError(err error) error {
 	var sent *url.Error
 	if errors.As(err, &sent) && sent.Op == "Post" {
-		return errors.New("fetch failed")
+		return &undiciError{message: "fetch failed", cause: sent.Err}
 	}
 	return err
+}
+
+// undiciError is a TypeError undici's fetch raises — "fetch failed" for a
+// request that got no response, "terminated" for a body whose connection
+// failed — with the failure underneath as its cause. Error is the TypeError's
+// own message; an adapter whose pi counterpart reports the cause too words it
+// with providerErrorText. It does not unwrap to the cause: what the transport
+// failed with must not decide whether an error counts as an abort.
+type undiciError struct {
+	message string
+	cause   error
+}
+
+func (e *undiciError) Error() string { return e.message }
+
+// providerErrorText is the errorMessage pi's catch gives err in the google,
+// anthropic and both openai adapters: its message, with the reason of an
+// undici failure appended (error-body.ts withCauseDetail, upstream 4c992154),
+// "terminated: <reason>". pi's reason is undici's text ("other side closed
+// (UND_ERR_SOCKET)"); the port's is the transport's own, as withCauseDetail
+// has it for "Connection error.". pi-messages reports the message alone.
+func providerErrorText(err error) string {
+	var failed *undiciError
+	if !errors.As(err, &failed) || failed.cause == nil {
+		return err.Error()
+	}
+	return withCauseDetail(err, &fetchRejection{err: failed.cause}).Error()
 }
 
 // undiciHeadersTimeoutMs bounds the wait for a response's headers on the
@@ -481,20 +508,26 @@ var (
 // sdkTimedOut is the SDKs' test of a rejection's text.
 var sdkTimedOut = regexp.MustCompile(`(?i)timed? ?out`)
 
-// errOpenAIHeadersTimeout is openai 7.19.0's APIConnectionTimeoutError for a
+// errOpenAIHeadersTimeout is openai 7.59.0's APIConnectionTimeoutError for a
 // fetch that failed on undici's headersTimeout (UND_ERR_HEADERS_TIMEOUT).
 var errOpenAIHeadersTimeout = errors.New("Request timed out. Node.js fetch timed out waiting for response headers; configure a matching undici fetch and fetchOptions.dispatcher with an Agent whose headersTimeout is at least the SDK timeout.")
 
-// openaiFetchError is sdkFetchError for the two openai loops: openai 7.19.0
+// openaiFetchError is sdkFetchError for the two openai loops: openai 7.59.0
 // words a rejection whose cause is undici's headers timeout apart
-// (errOpenAIHeadersTimeout). @anthropic-ai/sdk 0.124.0 does not, so
-// anthropic's is "Request timed out." like any other timeout.
+// (errOpenAIHeadersTimeout), and gives every timeout error the rejection as
+// its cause, so pi appends the reason to it as it does to "Connection error."
+// (measured at bd6ea5c9: "Request timed out.: This operation was aborted (20)"
+// for the SDK's own timer). @anthropic-ai/sdk 0.129.0 does neither, so
+// anthropic's is "Request timed out." whatever timed out.
 func openaiFetchError(err error) error {
 	var rejected *fetchRejection
-	if errors.As(err, &rejected) && rejected.headersTimeout {
-		return errOpenAIHeadersTimeout
+	if !errors.As(err, &rejected) || !rejected.timedOut() {
+		return sdkFetchError(err)
 	}
-	return sdkFetchError(err)
+	if rejected.headersTimeout {
+		return withCauseDetail(errOpenAIHeadersTimeout, rejected)
+	}
+	return withCauseDetail(errAPIConnectionTimeout, rejected)
 }
 
 // sdkFetchError is the error an SDK adapter (anthropic, both openai loops)
@@ -528,8 +561,9 @@ func sdkFetchError(err error) error {
 // "Connection error.: <reason>" — unless the message already holds it. pi
 // takes the deepest Error of the cause chain, up to five levels, and adds its
 // Node code when the text lacks it: undici's "fetch failed" wraps the
-// socket's "connect ECONNREFUSED 127.0.0.1:8080". The SDKs' timeout error
-// has no cause, so it is never extended (errAPIConnectionTimeout).
+// socket's "connect ECONNREFUSED 127.0.0.1:8080". The Anthropic SDK's
+// timeout error has no cause, so it is never extended (sdkFetchError); the
+// openai SDK's has since 7.59.0 (openaiFetchError).
 //
 // Go: the port's own client fails with url.Error{Op, URL, Err}, whose Err is
 // the socket's error — for a refused dial *net.OpError, "dial tcp
@@ -563,17 +597,20 @@ func (e *fetchRejection) timedOut() bool {
 		sdkTimedOut.MatchString(e.err.Error())
 }
 
-// errTerminated is the message of the TypeError undici's fetch errors a
-// response body's stream with when its connection fails mid-body — dropped,
-// reset, or closed short of the length or chunks the head promised.
-var errTerminated = errors.New("terminated")
+// terminatedError is the TypeError undici's fetch errors a response body's
+// stream with when its connection fails mid-body — dropped, reset, or closed
+// short of the length or chunks the head promised — or when a coding cannot
+// be undone, with that failure as its cause.
+func terminatedError(cause error) error {
+	return &undiciError{message: "terminated", cause: cause}
+}
 
 // fetchBody is a response body read through the port's own client, the
 // stand-in for undici's fetch, which errors a body's stream when its signal
 // aborts: a read that starts once ctx is done, or that fails once it is,
 // rejects with undici's AbortError (errOperationAborted) — a chunk that had
 // already arrived is never read — and any other read that fails, however
-// net/http words the failure, fails as undici's does, errTerminated. The
+// net/http words the failure, fails as undici's does, terminatedError. The
 // body's end is a read of its own, as a stream reader's done is: undici
 // reaches it only when a read asks, so an abort before that read rejects it
 // even when the whole body has arrived. A read that returns the last bytes
@@ -597,7 +634,7 @@ func (b fetchBody) Read(p []byte) (int, error) {
 	case err == io.EOF && n > 0:
 		err = nil
 	case err != nil && err != io.EOF:
-		err = errTerminated
+		err = terminatedError(err)
 		if aborted() {
 			err = errOperationAborted
 		}

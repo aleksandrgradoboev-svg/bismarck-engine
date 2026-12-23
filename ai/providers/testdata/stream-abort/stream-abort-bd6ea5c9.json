@@ -1,5 +1,5 @@
 {
-	"source": "upstream 2b0a123de packages/ai/src/api, @anthropic-ai/sdk 0.124.0 sha512-cN5O8i9UVxHeOQAzj/XjshWXG8KiibJDw9OGpH2Z/eR3n/RBxdoLxDJOcfqAJWvjaMDFfHTBADU04hWRJVkDyA==, openai 7.19.0 sha512-MX2s3u2L5racTO0CC/SWpCOasJQBCJrqLKXK+l82cAhdeF8mPMBEe/gxMm0ZFa2xpKpOFLRjxv5afYEZbBXmbQ==, @google/genai 2.21.0 sha512-+PDtco2/Z0ONdzCGekCoCT+O1VJS9xJQNN4XzQpXG/t3El/SWWMkCWlFRO1KmivOHPa4Q0VjUYu1HBKCZ/v33Q==, node v26.4.0 (undici 8.5.0)",
+	"source": "upstream bd6ea5c9 packages/ai/src/api, @anthropic-ai/sdk 0.129.0 sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw==, openai 7.59.0 sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==, @google/genai 3.6.1 sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==, node v24.18.0 (undici 7.28.0)",
 	"runs": [
 		{
 			"api": "anthropic-messages",
@@ -78,20 +78,23 @@
 				"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-sonnet-4-5\",\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"in hand\"}}\n\n",
 				"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" and more\"}}\n\n"
 			],
+			"readsJoined": true,
 			"observed": [
 				"message_start",
 				"content_block_start",
+				"content_block_delta",
 				"content_block_delta"
 			],
 			"events": [
 				"start",
 				"text_start",
 				"text_delta",
+				"text_delta",
 				"error"
 			],
 			"stopReason": "aborted",
 			"errorMessage": "Request was aborted",
-			"content": "[{\"type\":\"text\",\"text\":\"in hand\"}]",
+			"content": "[{\"type\":\"text\",\"text\":\"in hand and more\"}]",
 			"diagnostics": []
 		},
 		{
@@ -155,7 +158,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "terminated",
+			"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 			"content": "[{\"type\":\"text\",\"text\":\"in hand\"}]",
 			"diagnostics": []
 		},
@@ -246,7 +249,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: bad port",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -258,7 +261,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: bad port",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -270,7 +273,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -282,7 +285,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: Response does not match the HTTP/1.1 protocol (Expected HTTP/, RTSP/ or ICE/)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -297,7 +300,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: invalid x-test header (UND_ERR_INVALID_ARG)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -310,7 +313,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: the custom fetch failed",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -491,14 +494,17 @@
 				"data: {\"type\":\"start\"}\n\ndata: {\"type\":\"text_start\",\"contentIndex\":0}\n\ndata: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"in hand\"}\n\n",
 				"data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\" and more\"}\n\n"
 			],
+			"readsJoined": true,
 			"observed": [
 				"start",
 				"text_start",
+				"text_delta",
 				"text_delta"
 			],
 			"events": [
 				"start",
 				"text_start",
+				"text_delta",
 				"text_delta",
 				"error"
 			],
@@ -873,6 +879,7 @@
 				"data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"in\"}}]}\n\ndata: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"}}]}\n\ndata: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hand\"}}]}\n\n",
 				"data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and more\"}}]}\n\n"
 			],
+			"readsJoined": true,
 			"observed": [
 				""
 			],
@@ -954,7 +961,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "terminated",
+			"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 			"content": "[{\"type\":\"text\",\"text\":\"in hand\"}]",
 			"diagnostics": []
 		},
@@ -1063,7 +1070,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: bad port",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1075,7 +1082,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: bad port",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1087,7 +1094,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1099,7 +1106,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: Response does not match the HTTP/1.1 protocol (Expected HTTP/, RTSP/ or ICE/)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1114,7 +1121,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: invalid x-test header (UND_ERR_INVALID_ARG)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1127,7 +1134,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: the custom fetch failed",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1140,7 +1147,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Request timed out.",
+			"errorMessage": "Request timed out.: the custom fetch timed out",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1153,7 +1160,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Request timed out.",
+			"errorMessage": "Request timed out.: This operation was aborted (20)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1165,7 +1172,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Request timed out.",
+			"errorMessage": "Request timed out.: This operation was aborted (20)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1332,6 +1339,7 @@
 				"data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"msg_1\",\"role\":\"assistant\",\"content\":[]}}\n\ndata: {\"type\":\"response.content_part.added\",\"output_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}\n\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"in hand\"}\n\n",
 				"data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\" and more\"}\n\n"
 			],
+			"readsJoined": true,
 			"observed": [
 				"response.output_item.added"
 			],
@@ -1406,7 +1414,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "terminated",
+			"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 			"content": "[{\"type\":\"text\",\"text\":\"in hand\"}]",
 			"diagnostics": []
 		},
@@ -1513,7 +1521,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: bad port",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1525,7 +1533,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: bad port",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1537,7 +1545,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1549,7 +1557,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: Response does not match the HTTP/1.1 protocol (Expected HTTP/, RTSP/ or ICE/)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1564,7 +1572,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: invalid x-test header (UND_ERR_INVALID_ARG)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1577,7 +1585,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Connection error.",
+			"errorMessage": "Connection error.: the custom fetch failed",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1590,7 +1598,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Request timed out.",
+			"errorMessage": "Request timed out.: the custom fetch timed out",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1603,7 +1611,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Request timed out.",
+			"errorMessage": "Request timed out.: This operation was aborted (20)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1615,7 +1623,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Request timed out.",
+			"errorMessage": "Request timed out.: This operation was aborted (20)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1753,8 +1761,30 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "terminated",
+			"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 			"content": "[]",
+			"diagnostics": []
+		},
+		{
+			"api": "google-generative-ai",
+			"mode": "a custom fetch's body fails mid-body",
+			"status": 200,
+			"segments": [
+				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"in hand\"}],\"role\":\"model\"}}]}\n\n"
+			],
+			"customBodyError": "the custom fetch's body failed",
+			"observed": [
+				""
+			],
+			"events": [
+				"start",
+				"text_start",
+				"text_delta",
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "the custom fetch's body failed",
+			"content": "[{\"type\":\"text\",\"text\":\"in hand\"}]",
 			"diagnostics": []
 		},
 		{
@@ -1783,7 +1813,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "fetch failed",
+			"errorMessage": "fetch failed: bad port",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1795,7 +1825,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "fetch failed",
+			"errorMessage": "fetch failed: bad port",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1807,7 +1837,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "fetch failed",
+			"errorMessage": "fetch failed: other side closed (UND_ERR_SOCKET)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1819,7 +1849,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "fetch failed",
+			"errorMessage": "fetch failed: Response does not match the HTTP/1.1 protocol (Expected HTTP/, RTSP/ or ICE/)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1834,7 +1864,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "fetch failed",
+			"errorMessage": "fetch failed: invalid x-test header (UND_ERR_INVALID_ARG)",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1847,7 +1877,7 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Custom fetch is not supported by the Google Generative AI adapter",
+			"errorMessage": "the custom fetch failed",
 			"content": "[]",
 			"diagnostics": []
 		},
@@ -1860,8 +1890,80 @@
 				"error"
 			],
 			"stopReason": "error",
-			"errorMessage": "Custom fetch is not supported by the Google Generative AI adapter",
+			"errorMessage": "the custom fetch timed out",
 			"content": "[]",
+			"diagnostics": []
+		},
+		{
+			"api": "google-generative-ai",
+			"mode": "a custom fetch rejects with an AbortError of its own",
+			"observed": [],
+			"events": [
+				"error"
+			],
+			"stopReason": "error",
+			"errorMessage": "This operation was aborted",
+			"content": "[]",
+			"diagnostics": []
+		},
+		{
+			"api": "google-generative-ai",
+			"mode": "a custom fetch rejects once the signal aborts",
+			"customFetchError": "the custom fetch failed",
+			"observed": [],
+			"events": [
+				"error"
+			],
+			"stopReason": "aborted",
+			"errorMessage": "Request aborted",
+			"content": "[]",
+			"diagnostics": []
+		},
+		{
+			"api": "google-generative-ai",
+			"mode": "a custom fetch's body ignores an abort from the callback",
+			"status": 200,
+			"segments": [
+				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"in hand\"}],\"role\":\"model\"}}]}\n\n",
+				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" and more\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":1,\"candidatesTokenCount\":2,\"totalTokenCount\":3}}\n\n"
+			],
+			"observed": [
+				"",
+				""
+			],
+			"events": [
+				"start",
+				"text_start",
+				"text_delta",
+				"text_delta",
+				"text_end",
+				"error"
+			],
+			"stopReason": "aborted",
+			"errorMessage": "Request was aborted",
+			"content": "[{\"type\":\"text\",\"text\":\"in hand and more\"}]",
+			"diagnostics": []
+		},
+		{
+			"api": "google-generative-ai",
+			"mode": "a custom fetch's body fails once the signal aborts",
+			"status": 200,
+			"segments": [
+				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"in hand\"}],\"role\":\"model\"}}]}\n\n"
+			],
+			"customBodyError": "the custom fetch's body failed",
+			"observed": [
+				""
+			],
+			"events": [
+				"start",
+				"text_start",
+				"text_delta",
+				"error"
+			],
+			"stopReason": "aborted",
+			"errorMessage": "the custom fetch's body failed",
+			"content": "[{\"type\":\"text\",\"text\":\"in hand\"}]",
 			"diagnostics": []
 		}
 	]

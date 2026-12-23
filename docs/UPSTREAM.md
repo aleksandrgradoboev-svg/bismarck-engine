@@ -1891,7 +1891,7 @@ left is `@google/genai` 2.21.0 (the lockfile version at `a328aa89a`): it seeds
 <same>, "Content-Type": "application/json"}`, spreads the record over them by
 exact key, and fills the request with `Headers.append`, which comma-joins case
 variants. Measured: record `{user-agent: X}` → `google-genai-sdk/2.21.0
-gl-node/v26.4.0, X` (port: `X`); `{X-Goog-Api-Client: m}` → the genai value
+gl-node/v26.4.0, X` (port: `X`; 3.6.1 joins the same way); `{X-Goog-Api-Client: m}` → the genai value
 `, m`. `{content-type: text/plain}` → `application/json, text/plain`, which the
 port DOES reproduce: Content-Type is passed to `applyAsRecord` as an adapter
 literal (`f9c0b54`); `x-goog-api-key` in any spelling is replaced by the record
@@ -1930,12 +1930,13 @@ the port's own client the three providers that honour `TimeoutMs` through
 `sendWithRetry` (anthropic, openai-completions, openai-responses) wait for
 headers until the first of `TimeoutMs` and undici's headersTimeout
 (`undiciHeadersTimeoutMs`, 300s), as pi's fetch does (`49bf984`, measured at
-`2b0a123de`). When undici's fires first, both openai loops fail with openai
-7.19.0's `Request timed out. Node.js fetch timed out waiting for response
+`2b0a123de`). When undici's fires first, both openai loops fail with the openai
+SDK's `Request timed out. Node.js fetch timed out waiting for response
 headers; configure a matching undici fetch and fetchOptions.dispatcher with an
 Agent whose headersTimeout is at least the SDK timeout.` and anthropic with
-`Request timed out.`. A tie is the SDK's own timer, which starts first
-(`Request timed out.`); undici's timers are coarse (about 500ms), so in pi a
+`Request timed out.`. Since openai 7.59.0 its timeout errors have a cause, so
+both openai loops append the reason to either text, as pi does. A tie is the
+SDK's own timer, which starts first (`Request timed out.`); undici's timers are coarse (about 500ms), so in pi a
 `timeoutMs` within that of 300s can go either way. A dial or TLS handshake that
 times out is undici's connect timeout, not its headers one. google also routes
 through `sendWithRetry` but, like pi's, ignores `TimeoutMs` and waits on
@@ -2335,10 +2336,12 @@ failure anywhere in it; Go's decoders hand output over as they go, so a complete
 member's events reach the callback before a corrupt next member in the same
 chunk fails the read. Both end `terminated`. Tagged in the google capture.
 
-**D86 — undici reads one HTTP chunk at a time; Go reads everything buffered.**
-A bare-JSON google error sent in the same TCP segment as an event makes pi throw
-the SDK's ApiError and the port fail `Incomplete JSON segment at the end`.
-Tagged in the google capture.
+**D86 — fetch under node 26 reads one HTTP chunk at a time; Go reads everything
+buffered.** A bare-JSON google error sent in the same TCP segment as an event
+makes pi throw the SDK's ApiError there and the port fail `Incomplete JSON
+segment at the end`. Under node 24 fetch joins the chunks too, whichever undici
+it runs (7.28, 8.5 and 8.12 measured), and pi ends as the port does. The capture
+scripts probe which one they run on (`readsJoined`).
 
 **D87 — node v26's streaming TextDecoder can drop a U+FEFF after a character
 held across reads at a stream's start; the port decodes as the Encoding
@@ -2653,10 +2656,11 @@ with no host, or a port past 65535. A URL with credentials is refused at the
 send, as undici's fetch refuses it, for the port's own client only: google and
 pi-messages fail with `Request cannot be constructed from a URL that includes
 credentials: <href>`, anthropic and both openai loops with their SDKs'
-`Connection error.`, or `Request timed out.` when the URL passes the SDKs'
+`Connection error.`, or `Request timed out.` (openai's with the refusal's text
+appended to either, anthropic's to the first) when the URL passes the SDKs'
 `/timed? ?out/i` test of the refusal's text (`sdkFetchError`); a custom client
 is handed the URL. Measured in `ai/providers/testdata/base-url` (65 rows, 39
-hrefs, 4 custom-fetch rows, 230 requests). Where the parsers still differ, rows
+hrefs, 5 custom-fetch rows, 248 requests). Where the parsers still differ, rows
 are tagged and guarded by `TestInvalidBaseURLDivergencesStillDiffer`,
 `TestRequestURLDivergencesStillDiffer` and
 `TestBaseURLRequestDivergencesStillDiffer`. Only net/url refuses a malformed
@@ -2664,8 +2668,9 @@ percent escape (`%zz`, a lone `%`) or a space in the userinfo; pi sends those.
 Only the WHATWG parser refuses an IPv4 part past 255 (`256.0.0.1`). The WHATWG
 parser also resolves dot segments (`/a/../v1`, `%2e%2e`), reads `127.1` as
 `127.0.0.1`, leaves `|` in a path unescaped (the port sends `%7C`), and
-percent-decodes a host (`ex%61mple.com`, which net/url refuses). The SDKs
-re-serialize a query in the base URL (pi-messages does not), and @google/genai
+percent-decodes a host (`ex%61mple.com`, which net/url refuses). The
+anthropic and google SDKs re-serialize a query in the base URL (pi-messages does
+not; openai's rewriting is ported, `openaiRequestURL`), and @google/genai
 puts `alt=sse` before a fragment in the base URL, where the port's lands inside
 it. Not in the capture, measured ad hoc: pi runs a non-ASCII host through UTS
 46, while the port leaves it to net/http, which punycodes the Host header

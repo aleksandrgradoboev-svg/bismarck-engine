@@ -159,7 +159,7 @@ func sameGoogleResponseID(got string, pi any) bool {
 
 func loadGoogleStreamCapture(t *testing.T) googleStreamCapture {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/google-stream-events/google-stream-events-49681e1b7.json")
+	raw, err := os.ReadFile("testdata/google-stream-events/google-stream-events-bd6ea5c9.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,12 +281,14 @@ func googleScenarioResponse(t *testing.T, sc googleStreamScenario) *http.Respons
 // each body read, before buffering it, for a bare JSON {"error":{...}}
 // payload (processStreamResponse), so where the reads fall is part of the
 // outcome; here each captured segment is one read, as it was for pi (see
-// iterateGoogleSSE on where Go's reads fall instead).
+// iterateGoogleSSE on where Go's reads fall instead). How pi read segments
+// sent in one write hangs on node (docs/UPSTREAM.md D86), so those are left to
+// the replay over a connection.
 func TestGoogleSSEReadChunksMatchPi(t *testing.T) {
 	ran := 0
 	for _, sc := range loadGoogleStreamCapture(t).Scenarios {
 		msg := sc.Pi.ErrorMessage
-		if sc.Divergence != "" || sc.EncodedBody != nil || !(strings.HasPrefix(msg, "got status: ") || msg == "Incomplete JSON segment at the end" || msg == "This operation was aborted") {
+		if sc.Divergence != "" || sc.EncodedBody != nil || sc.OneWrite || !(strings.HasPrefix(msg, "got status: ") || msg == "Incomplete JSON segment at the end" || msg == "This operation was aborted") {
 			continue
 		}
 		ran++
@@ -485,7 +487,7 @@ func replayGoogleScenario(t *testing.T, sc googleStreamScenario) map[string]stri
 	if !sameModel || !sc.Pi.SameModel {
 		diffs["sameModel"] = fmt.Sprintf("observer's model: same %v, pi same %v", sameModel, sc.Pi.SameModel)
 	}
-	if string(final.StopReason) != sc.Pi.StopReason || final.ErrorMessage != sc.Pi.ErrorMessage {
+	if string(final.StopReason) != sc.Pi.StopReason || !sameErrorAsCapturedPi(final.ErrorMessage, sc.Pi.ErrorMessage) {
 		diffs["stop"] = fmt.Sprintf("stop %s %q, pi %s %q", final.StopReason, final.ErrorMessage, sc.Pi.StopReason, sc.Pi.ErrorMessage)
 	}
 	if !sameGoogleResponseID(final.ResponseID, sc.Pi.ResponseID) {

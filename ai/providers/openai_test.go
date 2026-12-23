@@ -2024,7 +2024,10 @@ func TestOpenAICompletionsProviderStreamEventsIncludeOpenRouterMetadata(t *testi
 		}
 		got = append(got, text)
 	}
-	if want := []string{firstChunk, finalChunk}; !slices.Equal(got, want) {
+	// The openai SDK gives a choice without a finish_reason a null one
+	// (normalizeChatCompletionChunk).
+	normalizedFirst := strings.Replace(firstChunk, `"hello"}}]}`, `"hello"},"finish_reason":null}]}`, 1)
+	if want := []string{normalizedFirst, finalChunk}; !slices.Equal(got, want) {
 		t.Fatalf("events:\n got %q\nwant %q", got, want)
 	}
 }

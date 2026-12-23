@@ -1,5 +1,5 @@
 {
-	"source": "upstream 49681e1b7 packages/ai/src/api/google-generative-ai.ts (onProviderStreamEvent, 002fc8385), @google/genai 2.21.0 sha512-+PDtco2/Z0ONdzCGekCoCT+O1VJS9xJQNN4XzQpXG/t3El/SWWMkCWlFRO1KmivOHPa4Q0VjUYu1HBKCZ/v33Q==, node v26.4.0",
+	"source": "upstream bd6ea5c9 packages/ai/src/api/google-generative-ai.ts (onProviderStreamEvent, 002fc8385), @google/genai 3.6.1 sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==, node v24.18.0",
 	"scenarios": [
 		{
 			"name": "upstream two chunks",
@@ -55,7 +55,8 @@
 						"output": 0.0000025,
 						"cacheRead": 0,
 						"cacheWrite": 0,
-						"total": 0.0000031
+						"total": 0.0000031,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -127,7 +128,8 @@
 						"output": 0,
 						"cacheRead": 0,
 						"cacheWrite": 0,
-						"total": 6e-7
+						"total": 6e-7,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -261,8 +263,8 @@
 			}
 		},
 		{
-			"name": "an SSE-framed error event is observed and the stream continues",
-			"note": "parity-sweep-2 F3 once recorded that this throws; @google/genai only checks whole body reads that are bare JSON",
+			"name": "an SSE-framed error event throws",
+			"note": "@google/genai checks each data: payload for an error since 3.x; 2.21.0 checked only whole body reads and read on",
 			"framing": "close",
 			"headers": [
 				[
@@ -277,10 +279,7 @@
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
 				"events": [
-					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"before \"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
-					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
-					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"after\"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
-					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"before \"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
 				],
 				"sameModel": true,
 				"stream": [
@@ -295,22 +294,12 @@
 						"delta": "before "
 					},
 					{
-						"type": "text_delta",
-						"delta": "after"
-					},
-					{
-						"type": "text_delta",
-						"delta": "!"
-					},
-					{
-						"type": "text_end"
-					},
-					{
-						"type": "done"
+						"type": "error"
 					}
 				],
-				"stopReason": "stop",
-				"content": "[{\"type\":\"text\",\"text\":\"before after!\"}]",
+				"stopReason": "error",
+				"errorMessage": "got status: RESOURCE_EXHAUSTED. {\"error\":{\"code\":429,\"message\":\"quota exceeded\",\"status\":\"RESOURCE_EXHAUSTED\"}}",
+				"content": "[{\"type\":\"text\",\"text\":\"before \"}]",
 				"usage": {
 					"input": 0,
 					"output": 0,
@@ -329,7 +318,7 @@
 		},
 		{
 			"name": "an SSE-framed error event as the last event",
-			"note": "an error event with nothing after it: no throw, so the stream ends without a finish reason",
+			"note": "an error event with nothing after it throws too",
 			"framing": "close",
 			"headers": [
 				[
@@ -344,8 +333,7 @@
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
 				"events": [
-					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
-					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
 				],
 				"sameModel": true,
 				"stream": [
@@ -360,6 +348,211 @@
 						"delta": "partial"
 					},
 					{
+						"type": "error"
+					}
+				],
+				"stopReason": "error",
+				"errorMessage": "got status: RESOURCE_EXHAUSTED. {\"error\":{\"code\":429,\"message\":\"quota exceeded\",\"status\":\"RESOURCE_EXHAUSTED\"}}",
+				"content": "[{\"type\":\"text\",\"text\":\"partial\"}]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "SSE-framed errors the check passes over",
+			"note": "a code that is not a number from 400 up to 600, or an error that is not an object",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"error\":{\"code\":\"429\",\"status\":\"S\"}}\n\ndata: {\"error\":{\"code\":[429]}}\n\ndata: {\"error\":{\"code\":399}}\n\ndata: {\"error\":{\"code\":600}}\n\ndata: {\"error\":[{\"code\":429}]}\n\ndata: {\"error\":\"429\"}\n\ndata: {\"error\":null}\n\ndata: {\"error\":{\"status\":\"NO_CODE\"}}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [
+					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+				],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "text_start"
+					},
+					{
+						"type": "text_delta",
+						"delta": "!"
+					},
+					{
+						"type": "text_end"
+					},
+					{
+						"type": "done"
+					}
+				],
+				"stopReason": "stop",
+				"content": "[{\"type\":\"text\",\"text\":\"!\"}]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "an SSE-framed error beside candidates throws before the chunk is seen",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}]}}],\"\\u0065rror\":{\"code\":4.5e2}}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "error"
+					}
+				],
+				"stopReason": "error",
+				"errorMessage": "got status: undefined. {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}]}}],\"error\":{\"code\":450}}",
+				"content": "[]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "a stream with no chunks",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				": nothing\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "error"
+					}
+				],
+				"stopReason": "error",
+				"errorMessage": "Google stream ended without a finish reason after receiving 0 chunks",
+				"content": "[]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "a stream with one chunk and no finish reason",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}],\"role\":\"model\"}}]}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+				],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "text_start"
+					},
+					{
+						"type": "text_delta",
+						"delta": "x"
+					},
+					{
 						"type": "text_end"
 					},
 					{
@@ -367,8 +560,309 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "Google stream ended without a finish reason",
-				"content": "[{\"type\":\"text\",\"text\":\"partial\"}]",
+				"errorMessage": "Google stream ended without a finish reason after receiving 1 chunk",
+				"content": "[{\"type\":\"text\",\"text\":\"x\"}]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "a blocked prompt",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"promptFeedback\":{\"blockReason\":\"PROHIBITED_CONTENT\",\"safetyRatings\":[{\"category\":\"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"probability\":\"HIGH\"}]}}\n\ndata: {\"promptFeedback\":{\"blockReason\":\"OTHER\"}}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [
+					"{\"promptFeedback\":{\"blockReason\":\"PROHIBITED_CONTENT\",\"safetyRatings\":[{\"category\":\"HARM_CATEGORY_SEXUALLY_EXPLICIT\",\"probability\":\"HIGH\"}]},\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"promptFeedback\":{\"blockReason\":\"OTHER\"},\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+				],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "error"
+					}
+				],
+				"stopReason": "error",
+				"errorMessage": "Google prompt blocked: PROHIBITED_CONTENT. Safety rating: HARM_CATEGORY_SEXUALLY_EXPLICIT (HIGH)",
+				"content": "[]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "a blocked prompt with a message and several ratings",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\",\"blockReasonMessage\":\"Blocked by policy\",\"safetyRatings\":[{\"category\":\"A\",\"probability\":\"HIGH\"},{\"probability\":\"LOW\"},{\"category\":\"B\"}]}}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [
+					"{\"promptFeedback\":{\"blockReason\":\"SAFETY\",\"blockReasonMessage\":\"Blocked by policy\",\"safetyRatings\":[{\"category\":\"A\",\"probability\":\"HIGH\"},{\"probability\":\"LOW\"},{\"category\":\"B\"}]},\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+				],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "error"
+					}
+				],
+				"stopReason": "error",
+				"errorMessage": "Google prompt blocked: SAFETY. Blocked by policy. Safety ratings: A (HIGH), B",
+				"content": "[]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "a blocked prompt whose ratings name no category",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\",\"safetyRatings\":[{\"probability\":\"LOW\"}]}}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [
+					"{\"promptFeedback\":{\"blockReason\":\"SAFETY\",\"safetyRatings\":[{\"probability\":\"LOW\"}]},\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+				],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "error"
+					}
+				],
+				"stopReason": "error",
+				"errorMessage": "Google prompt blocked: SAFETY",
+				"content": "[]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "a blocked prompt with a null rating",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\",\"safetyRatings\":[null]}}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [
+					"{\"promptFeedback\":{\"blockReason\":\"SAFETY\",\"safetyRatings\":[null]},\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+				],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "error"
+					}
+				],
+				"stopReason": "error",
+				"errorMessage": "Cannot read properties of null (reading 'category')",
+				"content": "[]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "prompt feedback beside a finished reply",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [
+					"{\"promptFeedback\":{\"blockReason\":\"SAFETY\"},\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}",
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+				],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "text_start"
+					},
+					{
+						"type": "text_delta",
+						"delta": "x"
+					},
+					{
+						"type": "text_delta",
+						"delta": "!"
+					},
+					{
+						"type": "text_end"
+					},
+					{
+						"type": "done"
+					}
+				],
+				"stopReason": "stop",
+				"content": "[{\"type\":\"text\",\"text\":\"x!\"}]",
+				"usage": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 0,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				}
+			}
+		},
+		{
+			"name": "a continuation token",
+			"framing": "close",
+			"headers": [
+				[
+					"Content-Type",
+					"text/event-stream"
+				]
+			],
+			"segments": [
+				"data: {\"candidates\":[{\"continuationToken\":\"tok\",\"urlContextMetadata\":{},\"content\":{\"parts\":[{\"text\":\"x\"}]},\"finishReason\":\"CONTINUATION\"}]}\n\n"
+			],
+			"readBoundariesMatter": false,
+			"pi": {
+				"acceptEncoding": "gzip, deflate",
+				"events": [
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}]},\"finishReason\":\"CONTINUATION\",\"urlContextMetadata\":{},\"continuationToken\":\"tok\"}],\"sdkHttpResponse\":{\"headers\":{\"content-type\":\"text/event-stream\"}}}"
+				],
+				"sameModel": true,
+				"stream": [
+					{
+						"type": "start"
+					},
+					{
+						"type": "text_start"
+					},
+					{
+						"type": "text_delta",
+						"delta": "x"
+					},
+					{
+						"type": "text_end"
+					},
+					{
+						"type": "done"
+					}
+				],
+				"stopReason": "length",
+				"content": "[{\"type\":\"text\",\"text\":\"x\"}]",
 				"usage": {
 					"input": 0,
 					"output": 0,
@@ -769,10 +1263,11 @@
 					"totalTokens": 18,
 					"cost": {
 						"input": 0.0000027,
-						"output": 0.000017500000000000002,
+						"output": 0.0000175,
 						"cacheRead": 3e-8,
 						"cacheWrite": 0,
-						"total": 0.000020230000000000005
+						"total": 0.00002023,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -829,7 +1324,8 @@
 						"output": 0,
 						"cacheRead": 0,
 						"cacheWrite": 0,
-						"total": 6e-7
+						"total": 6e-7,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -898,7 +1394,8 @@
 						"output": 0,
 						"cacheRead": 0,
 						"cacheWrite": 0,
-						"total": 6e-7
+						"total": 6e-7,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -920,7 +1417,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAA",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -987,7 +1484,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAA",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1056,7 +1553,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAA",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip",
@@ -1121,7 +1618,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAA",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1186,7 +1683,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"deflated\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "eJxLSSxJtFKoVkpOzEvJTEksSS1WsooGcvPzSlLzSpSsqpUKEotKIIIlqRVAEaWU1LQcoMIUpdpYHaWi/JxUoFhufkpqjlJtbWwtF1cK6UYqYjFLRyktMy+zOCMoNbE4Pw8oHhziH6AEtgEAJ4Q89g==",
+			"encodedBody": "eJyVzTEOgzAMRuGdU5R/5gS+BAi6VQwWNiJScCrioVKUuyPRlYX1Dd8TdqZXwcImQdg1gz4FSzJXc1DBlw//R9efgyC6RnYV1LnDkaKCsCfRiFrn2jTynGxvrA5rsJC3UTknA2F69wOuwwknhDz2",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1252,7 +1749,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"raw\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "S0ksSbRSqFZKTsxLyUxJLEktVrKKBnLz80pS80qUrKqVChKLSiCCJakVQBGlosRypdpYHaWi/JxUIDc3PyU1R6m2NraWiyuFdNMUsZilo5SWmZdZnBGUmlicnwcUDw7xD1AC2wAA",
+			"encodedBody": "lc0xCoNAEEbh3lOYv/YEcwklsQsWgzMhCzoruwMKy95diK1N2ld8T9iZ2oKZTYKwawa9C+Zoruaggo2TX9H1cBAS76hThxQXBWGNogtqnWrTyP/a48bq8AkW8vepnKOB8Br7Ab/DCQ==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1321,7 +1818,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"twice\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAEwFtAJL/eJyVzTEKhDAQheHeU+irPUEuoax2YjE4s2xAJ2IGFCR3N2hrs+X7iv8xGbnyxETKnskkwg15BjVRgzux0mYPmhxZYLufBGmssYVZMiyBZUZKYyoK/r9XvbRqfL36+PsIxaDZu75pcT9cYrc72dU/JlptAAAA",
+			"encodedBody": "H4sIAAAAAAAACgFuAJH/eJyVzTEKg0AQRuHeU8S/9gRzCYOmE4thZ0IWzGxwBxSWvbtgWhvbV3xP2JkeBYFNorBrBk0FIZmrOajgx6v/o+vuIPgWg6LOHda0KAjfJLqg1rk2jdz32gurwztazJ9BOScDYXz1T5yHA2K3O9n0CkIObgAAAA==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1452,7 +1949,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"latin1\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARpZzEksw8Q6XaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBAPBVuoWzAAAA",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TlH9m6epLFNFuiMHCRkQKDiIekKLcHaldu7C+4XvCzvQomNkkCLtm0FgwJ3M1BxXsfPgvup4OQmQP9kSdOhwpKghbEo2odapNI/fB9o/VYQkW8joo52QgvD+vHt/DBfBVuoWzAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1519,7 +2016,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"never\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARpbzUstQipdpYHaWi/JxUoEBufkpqjlJtbWwtF1cK6eYpYjFLRyktMy+zOCMoNbE4Pw8oHhziH6AEtgEAu+2tnbIAAAA=",
+			"encodedBody": "H4sIAAAAAAAACpXNMQqDQBBG4d5TxL/2BHMJg6YTi8EZccHMht0hBJa9u2BaG9tXfE/YmR4FC5sEYdcMmgqWaK7moIIPJ/9H15+DYPrVhDp3SHFXEN5RdEetc20aue+1F1aHNVjI26Cco4EwvvonzsMBu+2tnbIAAAA=",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1570,7 +2067,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"never\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARpbzUstQipdpYHaWi/JxUoEBufkpqjlJtbWwtF1cK6eYpYjFLRyktMy+zOCMoNbE4Pw8oHhziH6AEtgEAu+2tnbIAAAA=",
+			"encodedBody": "H4sIAAAAAAAACpXNMQqDQBBG4d5TxL/2BHMJg6YTi8EZccHMht0hBJa9u2BaG9tXfE/YmR4FC5sEYdcMmgqWaK7moIIPJ/9H15+DYPrVhDp3SHFXEN5RdEetc20aue+1F1aHNVjI26Cco4EwvvonzsMBu+2tnbIAAAA=",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1620,7 +2117,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"five\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAEwGwAE//H4sIAAAAAAAAE5Pv5mAAA2HGboaS//Jw7uT3zxIYmBPz/WXP6zpqH9rz51zF/C+MRSWHzUo3itb+eyP65Wb2qVmhwTtbdu0VmRUS3mXFoXe3KC34xKVowU3e4n9nCi9KyM9bn/VqX9Hsm9sy795aq9rvanYu4tQeV9f6za2b2l66cVfX8VrOdP/EHbHN0GjOJZvfScoXrBjCjH/vrAC6YK31swndQBoAfqYHaaIAAADZKY/SsAAAAA==",
+			"encodedBody": "H4sIAAAAAAAACpPv5mAAAy7GBQzx/+Xh3MnvnyUwMOsd02q79v9Twbsrm9tizvIx5fG/Z93fsT7v1s2iD27PL7LbWpudEdGdX5AQbPmfx/h+9EPTf+Zp97Jmvbq9RXH2W53sbYEVhQcONp9+Lb5/39uKxxcuid77e2zdGv7luzTSj6bF2n20f/b7Ybh05E7tp8vFpDnP7P7z0OEtf1vwrPT4nJSEBIPJngnrmW7xMOh1ZJ6dyMDAIPDymt8CoPsAElDforcAAAA=",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1686,7 +2183,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"never\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE5Pv5mAAA2HGTQy+/+Xh3MnvnyUwMCcei2tb9P9Twbsn388LScwQ/vw39fxrqyz5W5+fxxz9o9/jqtp+1su869q/auVfT9O+rYxceNA6uuyt6ExRoXupRxeWb7f4uunFpaW3pwYte/3XKMw/s6RvtrScmPyE6de3rzv06NfLL5Hzcr/fO3ur9M31nLuay+yeBZrbpc+3yDTW/Hdg2b3Ozvv5+bpm6VdSE1+kxn9ewfWC7d9eL6+9DlIM9hy7/ywBOrTs1drfm4A0AA/OKQHJAAAA",
+			"encodedBody": "H4sIAAAAAAAACpPv5mAAAy7G7Qwe/+Xh3MnvnyUwMOsdq2tr+v+p4N2T7+eFJGZcX+vz/K6l97SnfXds83b7/l+6l/eyvbRtzXWblVP//pm2e6Gm8fap0619f3761nylPvPxckHry+arj9jOr7wSYv7zXVrYffv1/+7H1tvdf+/+8tri1e90zDoqBaZf+Pn72uIZU4vv57/Pum91O/dc317O53I7Ta+/218UZ/b23P1N28trZJdIGotxS4UYGhjI7Jq6Y5n8CxkGzlsC4ssYGBiUhCYf3Q50NgBKf95XzgAAAA==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1698,7 +2195,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "fetch failed",
+				"errorMessage": "fetch failed: too many content-encodings in response: 6, maximum allowed is 5",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -1733,7 +2230,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"kept\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"tail\"}],\"role\":\"model\"}}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE52OMQ6DMBAEe14RtuYF/gRRSBdRnLiLsGLOCF+BhPx3LNGGAsqZYnaZjNxjw0DKnskkwX0KRjVRg9sw02KHNFmLwU9mQ+4bLDFI4SmyBOTc56ri67n6T6vB16tP40soRS2+e7dP3F0w8g==",
+			"encodedBody": "H4sIAAAAAAAACp2OMQ7CMBAE+7wCts4L7hMgoEMpTrlDWJhzFG+BZPnvKWihgHaKmTGlyq5h1rBkSq+Qa8Ncgh6ENCy68g3pL0Lw8IXo04i1ZIfgWcwzep/6MNjvuv0H14hbilTvJ9daAoLz5XDEvwVq",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1796,7 +2293,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"checked\"}],\"role\":\"model\"}}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAEyXIQQqAIBAF0L2niL/uBF4lXAzOhyLTsFkEMndPaPmeiklcBrJUPVSMD+I22aqxGuLALd3+NL5zkHfmkwpPK3ornHU1ZYF78hA+B0fex1IAAAA=",
+			"encodedBody": "H4sIAAAAAAAACiXIMQqAMAwF0L2nkD97glxFOoQkoFhTqRmEkrs7+ManHEzLhLDroRz2gLYJ6R7mAZq4ecSfYW+AILvJaYqsK0ZvBsLV1Roya5byAQdH3sdSAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1811,7 +2308,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: incorrect data check (Z_DATA_ERROR)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -1866,7 +2363,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 				"content": "[{\"type\":\"text\",\"text\":\"before the drop\"}]",
 				"usage": {
 					"input": 0,
@@ -1902,7 +2399,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAA",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1931,7 +2428,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 				"content": "[{\"type\":\"text\",\"text\":\"zipped!\"}]",
 				"usage": {
 					"input": 0,
@@ -1967,7 +2464,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAA",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -1996,7 +2493,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 				"content": "[{\"type\":\"text\",\"text\":\"zipped!\"}]",
 				"usage": {
 					"input": 0,
@@ -2032,7 +2529,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlA==",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRA==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2047,7 +2544,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -2082,7 +2579,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"deflated\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "eJxLSSxJtFKoVkpOzEvJTEksSS1WsooGcvPzSlLzSpSsqpUKEotKIIIlqRVAEaWU1LQcoMIUpdpYHaWi/JxUoFhufkpqjlJtbWwtF1cK6UYqYjFLRyktMy+zOCMoNbE4Pw8oHhziH6AEtgEAJ4Q89g==",
+			"encodedBody": "eJyVzTEOgzAMRuGdU5R/5gS+BAi6VQwWNiJScCrioVKUuyPRlYX1Dd8TdqZXwcImQdg1gz4FSzJXc1DBlw//R9efgyC6RnYV1LnDkaKCsCfRiFrn2jTynGxvrA5rsJC3UTknA2F69wOuwwknhDz2",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2111,7 +2608,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 				"content": "[{\"type\":\"text\",\"text\":\"deflated!\"}]",
 				"usage": {
 					"input": 0,
@@ -2146,7 +2643,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"raw\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "S0ksSbRSqFZKTsxLyUxJLEktVrKKBnLz80pS80qUrKqVChKLSiCCJakVQBGlosRypdpYHaWi/JxUIDc3PyU1R6m2NraWiyuFdNMUsZilo5SWmZdZnBGUmlicnwcUDw7xD1AC2wAA",
+			"encodedBody": "lc0xCoNAEEbh3lOYv/YEcwklsQsWgzMhCzoruwMKy95diK1N2ld8T9iZ2oKZTYKwawa9C+Zoruaggo2TX9H1cBAS76hThxQXBWGNogtqnWrTyP/a48bq8AkW8vepnKOB8Br7Ab/DCQ==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2175,7 +2672,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 				"content": "[{\"type\":\"text\",\"text\":\"raw!\"}]",
 				"usage": {
 					"input": 0,
@@ -2211,13 +2708,13 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"deflated\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "eJxLSSxJtFKoVkpOzEvJTEksSS1WsooGcvPzSlLzSpSsqpUKEotKIIIlqRVAEaWU1LQcoMIUpdpYHaWi/JxUoFhufkpqjlJtbWwtF1cK6UYqYjFLRyktMy+zOCMoNbE4Pw8oHhziH6AEtgEAJ4Q89g==",
+			"encodedBody": "eJyVzTEOgzAMRuGdU5R/5gS+BAi6VQwWNiJScCrioVKUuyPRlYX1Dd8TdqZXwcImQdg1gz4FSzJXc1DBlw//R9efgyC6RnYV1LnDkaKCsCfRiFrn2jTynGxvrA5rsJC3UTknA2F69wOuwwknhDz2",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
 				"events": [
-					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"deflated\"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-encoding\":\"deflate\",\"content-length\":\"117\",\"content-type\":\"text/event-stream\"}}}",
-					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}],\"sdkHttpResponse\":{\"headers\":{\"content-encoding\":\"deflate\",\"content-length\":\"117\",\"content-type\":\"text/event-stream\"}}}"
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"deflated\"}],\"role\":\"model\"}}],\"sdkHttpResponse\":{\"headers\":{\"content-encoding\":\"deflate\",\"content-length\":\"116\",\"content-type\":\"text/event-stream\"}}}",
+					"{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}],\"sdkHttpResponse\":{\"headers\":{\"content-encoding\":\"deflate\",\"content-length\":\"116\",\"content-type\":\"text/event-stream\"}}}"
 				],
 				"sameModel": true,
 				"stream": [
@@ -2240,7 +2737,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 				"content": "[{\"type\":\"text\",\"text\":\"deflated!\"}]",
 				"usage": {
 					"input": 0,
@@ -2275,7 +2772,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"twice\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAEwFtAJL/eJyVzTEKhDAQheHeU+irPUEuoax2YjE4s2xAJ2IGFCR3N2hrs+X7iv8xGbnyxETKnskkwg15BjVRgzux0mYPmhxZYLufBGmssYVZMiyBZUZKYyoK/r9XvbRqfL36+PsIxaDZu75pcT9cYrc72dU/JlptAAAA",
+			"encodedBody": "H4sIAAAAAAAACgFuAJH/eJyVzTEKg0AQRuHeU8S/9gRzCYOmE4thZ0IWzGxwBxSWvbtgWhvbV3xP2JkeBYFNorBrBk0FIZmrOajgx6v/o+vuIPgWg6LOHda0KAjfJLqg1rk2jdz32gurwztazJ9BOScDYXz1T5yHA2K3O9n0CkIObgAAAA==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2304,7 +2801,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
 				"content": "[{\"type\":\"text\",\"text\":\"twice!\"}]",
 				"usage": {
 					"input": 0,
@@ -2339,7 +2836,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"members\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayAgC+5qtbFAAAAB+LCAAAAAAAABOLrlZKzs8rSc0rUbKqVipILCopVrKKrlYqSa0AiijlpuYmpRYVK9XG6igV5eekgoTyU1JzlGprY2u5uFISSxKtFIBGJOalZAI5qRDN+ExUxGKWjlJaZl5mcUZQamJxfh5QPDjEP0AJbAMA63cmeqAAAAA=",
+			"encodedBody": "H4sIAAAAAAAACktJLEm0UqhWSk7MS8lMSSxJLVayAgC+5qtbFAAAAB+LCAAAAAAAAAp9jTEKhDAQRXtPsf7aE8wlFN1OLGbNiAGdLMkUCyF3F91WbB+898aMOaiJGijjy9ESaMww+RkIu+wfiQllahDDJicKTjaUMpWqcmxMr4yZ1XnHJn/5qVjftBosXn1ae+EUFITh3Xa4DgfrdyZ6oAAAAA==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2405,7 +2902,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAAeHl6",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAAeHl6",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2420,7 +2917,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: incorrect header check (Z_DATA_ERROR)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -2455,7 +2952,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAAeA==",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAAeA==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2521,7 +3018,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAAH4sIAAAA",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAAH4sIAAAA",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2586,7 +3083,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAAAAAAAAAAAAAAAAAAAAAAAA==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2651,7 +3148,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAAAHh5eg==",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAAAHh5eg==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2717,7 +3214,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"zipped\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAE0tJLEm0UqhWSk7MS8lMSSxJLVayigZy8/NKUvNKlKyqlQoSi0oggiWpFUARparMgoLUFKXaWB2lovycVKBIbn5Kao5SbW1sLRdXCukGKmIxS0cpLTMvszgjKDWxOD8PKB4c4h+gBLYBANLGzWqzAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+			"encodedBody": "H4sIAAAAAAAACpXNMQ6DMAxG4Z1TtP/MCXwJKuhWMVjYFZHAiYgHRJS7I5WVpesbvifsTI+CiU2CsGsGfQqmaK7moILEm1/RdXcQjpCSCurYYouLgrBG0QW1jrVp5H/weWO1+AYLee6VczQQhnf3wu9wAtLGzWqzAAAAAAAAAAAAAAAAAAAAAAAAAA==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2783,7 +3280,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"deflated\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "eJxLSSxJtFKoVkpOzEvJTEksSS1WsooGcvPzSlLzSpSsqpUKEotKIIIlqRVAEaWU1LQcoMIUpdpYHaWi/JxUoFhufkpqjlJtbWwtF1cK6UYqYjFLRyktMy+zOCMoNbE4Pw8oHhziH6AEtgEAJ4Q89nh5eg==",
+			"encodedBody": "eJyVzTEOgzAMRuGdU5R/5gS+BAi6VQwWNiJScCrioVKUuyPRlYX1Dd8TdqZXwcImQdg1gz4FSzJXc1DBlw//R9efgyC6RnYV1LnDkaKCsCfRiFrn2jTynGxvrA5rsJC3UTknA2F69wOuwwknhDz2eHl6",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2848,7 +3345,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"raw\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "S0ksSbRSqFZKTsxLyUxJLEktVrKKBnLz80pS80qUrKqVChKLSiCCJakVQBGlosRypdpYHaWi/JxUIDc3PyU1R6m2NraWiyuFdNMUsZilo5SWmZdZnBGUmlicnwcUDw7xD1AC2wAAeHl6",
+			"encodedBody": "lc0xCoNAEEbh3lOYv/YEcwklsQsWgzMhCzoruwMKy95diK1N2ld8T9iZ2oKZTYKwawa9C+Zoruaggo2TX9H1cBAS76hThxQXBWGNogtqnWrTyP/a48bq8AkW8vepnKOB8Br7Ab/DCXh5eg==",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2914,7 +3411,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"deflated\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "eJxLSSxJtFKoVkpOzEvJTEksSS1WsooGcvPzSlLzSpSsqpUKEotKIIIlqRVAEaWU1LQcoMIUpdpYHaWi/JxUoFhufkpqjlJtbWwtF1cK6UYqYjFLRyktMy+zOCMoNbE4Pw8oHhziH6AEtgEAJ4Q89nh5eg==",
+			"encodedBody": "eJyVzTEOgzAMRuGdU5R/5gS+BAi6VQwWNiJScCrioVKUuyPRlYX1Dd8TdqZXwcImQdg1gz4FSzJXc1DBlw//R9efgyC6RnYV1LnDkaKCsCfRiFrn2jTynGxvrA5rsJC3UTknA2F69wOuwwknhDz2eHl6",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -2994,7 +3491,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: incorrect header check (Z_DATA_ERROR)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3043,7 +3540,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "Google stream ended without a finish reason",
+				"errorMessage": "Google stream ended without a finish reason after receiving 0 chunks",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3092,7 +3589,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "Google stream ended without a finish reason",
+				"errorMessage": "Google stream ended without a finish reason after receiving 0 chunks",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3141,7 +3638,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "Google stream ended without a finish reason",
+				"errorMessage": "Google stream ended without a finish reason after receiving 0 chunks",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3190,7 +3687,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "Google stream ended without a finish reason",
+				"errorMessage": "Google stream ended without a finish reason after receiving 0 chunks",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3239,7 +3736,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: incorrect header check (Z_DATA_ERROR)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3289,7 +3786,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: incorrect header check (Z_DATA_ERROR)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3338,7 +3835,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "Google stream ended without a finish reason",
+				"errorMessage": "Google stream ended without a finish reason after receiving 0 chunks",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3372,7 +3869,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"checked\"}],\"role\":\"model\"}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"
 			],
-			"encodedBody": "eJyVzTEOgzAQRNGeU8DUnMCXAAEdolh5F2EB6whvEQn57rGSNg3lvOIPk5Grb3hSDkwmCW4uM6qJGtyNF132Q5N3EfhN/C6MvLS44iGFzshyIOclVxU/LzZ/Wi3WoCFtg1CKWnycuh7fhw/cHjyF",
+			"encodedBody": "eJyVzTEOgzAMRuGdU7T/zAl8iSLoVjFYsRER1KmIB6Qod0cqKwvrG74n7EyPgsAmUdg1gz4FIZmrOajgx5uf0XV3EMKsYVFBHVtsaVUQvkl0Ra1jbRq5Lz4vrBZTtJjnXjknA2F4vzr8DwfcHjyF",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -3387,7 +3884,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: incorrect data check (Z_DATA_ERROR)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -3427,7 +3924,7 @@
 			"segments": [
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"first member\"}],\"role\":\"model\"}}]}\n\n"
 			],
-			"encodedBody": "H4sIAAAAAAAAEyXIMQrAIAwF0N1TyJ97Aq9SHNImBaFqiRkKkrtX6Pgek1GKEyc1LkwmA2lf7M2kGdLEQ2p/mrxrcBUdFqvUQxSeN2i/ZX3tLDfcs4fwAXEmoR5XAAAAH4sIAAAAAAAAEyXKMQqAMAxG4d1T6D97gl5CUTdxCDZiQVNpMwildzfg+D6eJyXXFuwkPnhSznCrZRRlUbiCh5L+qPyaoEPdeqR4scUdPV+oPY4gIZ8TU45iPi/DaF9tmg8f2kaaYgAAAA==",
+			"encodedBody": "H4sIAAAAAAAACiXIPQrAIAwG0N1TyDf3BLlKcUg1BcGfEjMUJHfv0De+wsYUNzKPUgubLNC5kecwGQbaeFjtT5PXQLirLotd+iUKTwd0NgGhzyIN7slD+ABxJqEeVwAAAB+LCAAAAAAAAAolyDEKgDAMBdDdU+ife4JcQlE3cQg2YqGm0mYQSu/u4BufZ2PqKw5WHzybFNBWcSQ1UQNVPJztT5PXQBjQdoecooBwJy8RzeEMGso1C5ekICzrOKHtres+H9pGmmIAAAA=",
 			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
@@ -3442,7 +3939,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "terminated",
+				"errorMessage": "terminated: incorrect data check (Z_DATA_ERROR)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -4187,7 +4684,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "fetch failed",
+				"errorMessage": "fetch failed: Response body length does not match content-length header (UND_ERR_RES_CONTENT_LENGTH_MISMATCH)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -4305,7 +4802,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "fetch failed",
+				"errorMessage": "fetch failed: Response does not match the HTTP/1.1 protocol (Invalid status code)",
 				"content": "[]",
 				"usage": {
 					"input": 0,
@@ -4771,11 +5268,8 @@
 			}
 		},
 		{
-			"name": "divergence: HTTP chunks that arrive in one read",
-			"divergence": "undici hands the SDK one HTTP chunk per body read even when several arrive in one TCP segment, so pi checks the bare-JSON chunk alone and throws ApiError; Go's chunked reader returns every buffered chunk in one Read, so the port checks the event and the error together, finds no JSON and ends with \"Incomplete JSON segment at the end\"",
-			"divergentFields": [
-				"stop"
-			],
+			"name": "HTTP chunks that arrive in one read",
+			"note": "node 24 joins the chunks into one read as Go does; node 26 reads them one at a time, and there pi throws the bare JSON error's ApiError (docs/UPSTREAM.md D86)",
 			"framing": "chunked",
 			"oneWrite": true,
 			"headers": [
@@ -4788,7 +5282,7 @@
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}],\"role\":\"model\"}}]}\n\n",
 				"{\"error\":{\"code\":500,\"message\":\"internal\",\"status\":\"INTERNAL\"}}"
 			],
-			"readBoundariesMatter": true,
+			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
 				"events": [
@@ -4811,7 +5305,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "got status: INTERNAL. {\"error\":{\"code\":500,\"message\":\"internal\",\"status\":\"INTERNAL\"}}",
+				"errorMessage": "Incomplete JSON segment at the end",
 				"content": "[{\"type\":\"text\",\"text\":\"x\"}]",
 				"usage": {
 					"input": 0,
@@ -4888,7 +5382,7 @@
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}],\"role\":\"model\"}}]}\n\n",
 				"{\"error\":{\"code\":\"500\",\"status\":\"INTERNAL\"}}"
 			],
-			"readBoundariesMatter": true,
+			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
 				"events": [
@@ -4911,7 +5405,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "got status: INTERNAL. {\"error\":{\"code\":\"500\",\"status\":\"INTERNAL\"}}",
+				"errorMessage": "Incomplete JSON segment at the end",
 				"content": "[{\"type\":\"text\",\"text\":\"x\"}]",
 				"usage": {
 					"input": 0,
@@ -4996,7 +5490,7 @@
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}],\"role\":\"model\"}}]}\n\n",
 				"{\"error\":{\"code\":[429],\"status\":{\"s\":1}}}"
 			],
-			"readBoundariesMatter": true,
+			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
 				"events": [
@@ -5019,7 +5513,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "got status: [object Object]. {\"error\":{\"code\":[429],\"status\":{\"s\":1}}}",
+				"errorMessage": "Incomplete JSON segment at the end",
 				"content": "[{\"type\":\"text\",\"text\":\"x\"}]",
 				"usage": {
 					"input": 0,
@@ -5183,7 +5677,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "got status: null. {\"error\":{\"code\":500,\"status\":null}}",
+				"errorMessage": "got status: Infinity. {\"error\":{\"code\":500,\"status\":null}}",
 				"content": "[{\"type\":\"text\",\"text\":\"x\"}]",
 				"usage": {
 					"input": 0,
@@ -5214,7 +5708,7 @@
 				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}],\"role\":\"model\"}}]}\n\n",
 				"{\"error\":{\"code\":\"503\",\"status\":[1e400,\"s\",2]}}"
 			],
-			"readBoundariesMatter": true,
+			"readBoundariesMatter": false,
 			"pi": {
 				"acceptEncoding": "gzip, deflate",
 				"events": [
@@ -5237,7 +5731,7 @@
 					}
 				],
 				"stopReason": "error",
-				"errorMessage": "got status: ,s,2. {\"error\":{\"code\":\"503\",\"status\":[null,\"s\",2]}}",
+				"errorMessage": "Incomplete JSON segment at the end",
 				"content": "[{\"type\":\"text\",\"text\":\"x\"}]",
 				"usage": {
 					"input": 0,
@@ -6672,7 +7166,8 @@
 						"output": 0,
 						"cacheRead": 0,
 						"cacheWrite": 0,
-						"total": 6e-7
+						"total": 6e-7,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -6730,7 +7225,8 @@
 						"output": 0,
 						"cacheRead": 0,
 						"cacheWrite": 0,
-						"total": 0
+						"total": 0,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -6787,7 +7283,8 @@
 						"output": 0,
 						"cacheRead": 0,
 						"cacheWrite": 0,
-						"total": 0.0000012
+						"total": 0.0000012,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -7266,7 +7763,8 @@
 						"output": 0.0000125,
 						"cacheRead": 1.2e-7,
 						"cacheWrite": 0,
-						"total": 0.000013520000000000001
+						"total": 0.000013520000000000001,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -7488,7 +7986,8 @@
 						"output": 0.0000525,
 						"cacheRead": 3e-8,
 						"cacheWrite": 0,
-						"total": 0.00005373
+						"total": 0.00005373,
+						"totalFromProvider": false
 					}
 				}
 			}
@@ -7551,7 +8050,8 @@
 						"output": 0.0000025,
 						"cacheRead": 0,
 						"cacheWrite": 0,
-						"total": null
+						"total": null,
+						"totalFromProvider": false
 					}
 				}
 			}
