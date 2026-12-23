@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/mcp"
 )
 
 // Exposure is how a server's tools reach the model.
@@ -85,6 +86,10 @@ type ServerConfig struct {
 	// Timeout is the per-request timeout in seconds; progress notifications
 	// reset it. Zero means 60.
 	Timeout float64 `json:"timeout,omitempty"`
+	// Protocol is "auto" (the default: initialize, and MCP 2026-07-28 only for
+	// servers that reject it) or "2026-07-28" (only the stateless revision,
+	// also for servers that speak both).
+	Protocol mcp.ProtocolMode `json:"protocol,omitempty"`
 }
 
 // IsHTTP reports a Streamable HTTP server.
@@ -284,6 +289,12 @@ func ValidateServerConfig(name string, raw json.RawMessage) (ServerConfig, error
 	}
 	if e, ok := fields["enabled"]; ok && jsonKind(e) != "boolean" {
 		return fail(`server "%s": enabled must be a boolean`, name)
+	}
+	if p, ok := fields["protocol"]; ok {
+		var mode mcp.ProtocolMode
+		if json.Unmarshal(p, &mode) != nil || mode != mcp.ProtocolAuto && mode != mcp.ProtocolStateless {
+			return fail(`server "%s": protocol must be "%s" or "%s"`, name, mcp.ProtocolAuto, mcp.ProtocolStateless)
+		}
 	}
 	if d, ok := fields["description"]; ok && jsonKind(d) != "string" {
 		return fail(`server "%s": description must be a string`, name)

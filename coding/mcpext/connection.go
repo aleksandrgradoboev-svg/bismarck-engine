@@ -37,6 +37,18 @@ const stderrTailChars = 2_000
 // server that failed with a transient error.
 var connectRetryDelays = []time.Duration{250 * time.Millisecond, 1_000 * time.Millisecond}
 
+// listenRetryDelays are the delays before reopening the tool change
+// subscription of a server on MCP 2026-07-28 after it ended, by the number of
+// ends in a row. A subscription open longer than the last delay resets the
+// count; after the last delay, tool changes are not followed until the next
+// connection.
+var listenRetryDelays = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second}
+
+// restartConnectTimeout bounds server/discover of a stdio server started again
+// after it rejected initialize. It already answered once; a legacy server that
+// ignores the request must not hold up the error.
+const restartConnectTimeout = 10 * time.Second
+
 // ServerState is a connection's state.
 type ServerState string
 
@@ -470,30 +482,74 @@ func (c *Connection) open() (*mcp.Client, error) {
 	if c.opts.Entry.Config.IsHTTP() {
 		retries = connectRetryDelays
 	}
-	for attempt := 0; ; attempt++ {
+	protocol := c.opts.Entry.Config.Protocol
+	connectTimeout := c.Timeout()
+	// rejected is set once a stdio server was started again with the stateless
+	// revision; it is reported if that fails too.
+	var rejected *mcp.InitializeRejectedError
+	for attempt := 0; ; {
 		c.mu.Lock()
 		c.stderrTail = ""
 		c.mu.Unlock()
-		client, err := c.connectOnce()
+		client, err := c.connectOnce(protocol, connectTimeout)
 		if err == nil {
 			return client, nil
 		}
+		if rejected == nil && !c.closed() {
+			if rejected = c.restartsStateless(err); rejected != nil {
+				protocol = mcp.ProtocolStateless
+				connectTimeout = min(connectTimeout, restartConnectTimeout)
+				continue
+			}
+		}
+		reported := err
+		if rejected != nil {
+			reported = rejected
+		}
 		if c.closed() || attempt >= len(retries) || !isTransient(err) {
-			return nil, c.connectFailed(err)
+			return nil, c.connectFailed(reported)
 		}
 		select {
 		case <-time.After(retries[attempt]):
+			attempt++
 		case <-c.shutdownCtx.Done():
-			return nil, c.connectFailed(err)
+			return nil, c.connectFailed(reported)
 		}
 	}
 }
 
-func (c *Connection) connectOnce() (*mcp.Client, error) {
+// restartsStateless is the rejection in err when it calls for starting the
+// server once more with the stateless revision, or nil. A stdio server that
+// only speaks that revision may exit after rejecting initialize (rmcp servers
+// do), or refuse it on that process. Not after a timeout: that server ignores
+// requests it does not know.
+func (c *Connection) restartsStateless(err error) *mcp.InitializeRejectedError {
+	cfg := c.opts.Entry.Config
+	if cfg.IsHTTP() || cfg.Protocol == mcp.ProtocolStateless {
+		return nil
+	}
+	var rejected *mcp.InitializeRejectedError
+	var timeout *mcp.TimeoutError
+	if !errors.As(err, &rejected) || errors.As(rejected.DiscoverError, &timeout) {
+		return nil
+	}
+	return rejected
+}
+
+func (c *Connection) connectOnce(protocol mcp.ProtocolMode, connectTimeout time.Duration) (*mcp.Client, error) {
 	cwd := c.opts.Cwd
+	var logLevel mcp.LoggingLevel
+	if c.opts.Log != nil {
+		// Servers on the stateless revision send log messages only for
+		// requests that ask for them.
+		logLevel = "info"
+	}
 	client := mcp.NewClient(mcp.ClientOptions{
 		Implementation: c.opts.ClientInfo,
+		Protocol:       protocol,
+		LogLevel:       logLevel,
 		RequestTimeout: c.Timeout(),
+		ConnectTimeout: connectTimeout,
 		Roots: func(context.Context) ([]mcp.Root, error) {
 			return []mcp.Root{{URI: fileURL(cwd), Name: filepath.Base(cwd)}}, nil
 		},
@@ -566,6 +622,9 @@ func (c *Connection) connectOnce() (*mcp.Client, error) {
 		c.opts.OnTools(c)
 	}
 	c.changed()
+	if client.ProtocolVersion() == mcp.StatelessProtocolVersion && caps != nil && caps.Tools != nil && caps.Tools.ListChanged {
+		go c.watchToolChanges(client)
+	}
 	return client, nil
 }
 
@@ -610,6 +669,47 @@ func (c *Connection) handleClientClose(client *mcp.Client, stdio *mcp.StdioTrans
 	}
 	c.mu.Unlock()
 	c.changed()
+}
+
+// watchToolChanges: servers on MCP 2026-07-28 send tool list changes only on a
+// subscriptions/listen stream. It keeps one open while client is the
+// connection, reopens it when it ends, and refreshes the tools after
+// reopening: changes in between were missed.
+func (c *Connection) watchToolChanges(client *mcp.Client) {
+	current := func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.client == client && !c.closed() && client.State() == mcp.StateConnected
+	}
+	delays := listenRetryDelays
+	ends := 0
+	for opened := 0; current(); opened++ {
+		openedAt := time.Now()
+		// A failed subscription is reopened below, like one that ended.
+		subscription, err := client.Listen(c.shutdownCtx, mcp.SubscriptionFilter{ToolsListChanged: true})
+		if err == nil {
+			if !subscription.Notifications.ToolsListChanged {
+				subscription.Close()
+				return
+			}
+			if opened > 0 {
+				go c.refreshTools(client)
+			}
+			<-subscription.Done()
+		}
+		if time.Since(openedAt) > delays[len(delays)-1] {
+			ends = 0
+		}
+		ends++
+		if ends > len(delays) || !current() {
+			return
+		}
+		select {
+		case <-time.After(delays[ends-1]):
+		case <-c.shutdownCtx.Done():
+			return
+		}
+	}
 }
 
 func (c *Connection) refreshTools(client *mcp.Client) {

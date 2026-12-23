@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/mcp"
 )
 
 // Ported from pi v1.2.0 packages/coding-agent/test/mcp-extension.test.ts,
@@ -201,4 +203,17 @@ func TestConfigReadsFilesThatStartWithABOM(t *testing.T) {
 	if strings.Join(got, ",") != "demo global,local project" {
 		t.Fatalf("servers %v", got)
 	}
+}
+
+func TestConfigProtocol(t *testing.T) {
+	p := setupConfig(t, `{"mcpServers":{
+		"pinned":{"command":"x","protocol":"2026-07-28"},
+		"auto":{"url":"https://example.com/mcp","protocol":"auto"},
+		"legacy":{"command":"x","protocol":"legacy"},
+		"null":{"command":"x","protocol":null}}}`, "{}")
+	loaded := load(p, true)
+	if len(loaded.Servers) != 2 || loaded.Servers[0].Config.Protocol != mcp.ProtocolStateless || loaded.Servers[1].Config.Protocol != mcp.ProtocolAuto {
+		t.Fatalf("servers %+v", loaded.Servers)
+	}
+	checkErrors(t, loaded.Errors, `server "legacy": protocol must be "auto" or "2026-07-28"`, `server "null": protocol must be "auto" or "2026-07-28"`)
 }
