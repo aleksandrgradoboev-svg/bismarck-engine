@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
@@ -14,10 +15,15 @@ import (
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 )
 
-// ReadToolDetails are read's details: how the shown text was cut, the text
-// itself being the result's output.
+// ReadToolDetails are read's details.
 type ReadToolDetails struct {
+	// Truncation is how the shown text was cut, the text itself being the
+	// result's output.
 	Truncation *TruncationResult `json:"truncation,omitempty"`
+	// ImageUnsupportedByModel is the ID of the model selected at read time,
+	// when it had no image input. For UIs only: the model itself gets a
+	// placeholder, decided per request.
+	ImageUnsupportedByModel string `json:"imageUnsupportedByModel,omitempty"`
 }
 
 // ReadToolOptions configure the read tool.
@@ -90,11 +96,12 @@ func NewReadTool(options ReadToolOptions) *harness.ToolRegistration {
 			if err != nil {
 				return harness.ToolExecutionResult{}, err
 			}
-			absolute, err := resolveReadToolPath(ctx, e, path)
+			file, err := resolveReadToolPath(ctx, e, path)
 			if err != nil {
 				return harness.ToolExecutionResult{}, err
 			}
-			reader, err := e.OpenBinaryReader(ctx, absolute, env.BinaryReaderOptions{})
+			path = file.spelling // messages name the spelling found
+			reader, err := e.OpenBinaryReader(ctx, file.absolute, env.BinaryReaderOptions{})
 			if err != nil {
 				return harness.ToolExecutionResult{}, err
 			}
@@ -142,16 +149,16 @@ func NewReadTool(options ReadToolOptions) *harness.ToolRegistration {
 	}
 }
 
-// imageModel is what the conversation's model takes: whether images, and
-// within which limits.
+// imageModel is the conversation's model as images see it: its limits, and
+// its id if it has no image input.
 type imageModel struct {
-	vision bool
-	limits ImageLimits
+	limits        ImageLimits
+	unsupportedBy string
 }
 
-// imageModelOf is the conversation model's image input: DefaultImageLimits
-// overridden by its InputLimits.Images.Resize. Without a resolvable model, it
-// counts as one that takes images within the defaults.
+// imageModelOf is the conversation model's image limits, DefaultImageLimits
+// overridden by its InputLimits.Images.Resize, and its id if it has no image
+// input. Without a resolvable model, it is the defaults and no id.
 func imageModelOf(ctx context.Context, api harness.ToolExecutionAPI) (imageModel, error) {
 	agent, err := api.Agent(ctx)
 	if err != nil {
@@ -163,15 +170,12 @@ func imageModelOf(ctx context.Context, api harness.ToolExecutionAPI) (imageModel
 			model = models.GetModel(agent.Model.Provider, agent.Model.ModelID)
 		}
 	}
-	result := imageModel{vision: true, limits: DefaultImageLimits}
+	result := imageModel{limits: DefaultImageLimits}
 	if model == nil {
 		return result, nil
 	}
-	result.vision = false
-	for _, input := range model.Input {
-		if input == "image" {
-			result.vision = true
-		}
+	if !slices.Contains(model.Input, "image") {
+		result.unsupportedBy = model.ID
 	}
 	if model.InputLimits != nil && model.InputLimits.Images != nil && model.InputLimits.Images.Resize != nil {
 		resize := model.InputLimits.Images.Resize
@@ -201,7 +205,7 @@ func imageError(message string) harness.ToolExecutionResult {
 // before reading it, its dimensions from its header); otherwise an error
 // result saying why. What happened to the image is an info diagnostic, so
 // programs get the bare ImageContent. A model without image input sees a
-// placeholder instead; a diagnostic says so.
+// placeholder instead, decided per request; the details name it for UIs.
 func readImage(ctx context.Context, reader env.BinaryReader, info env.FileInfo, path, mimeType string, processor ImageProcessor, model imageModel) (harness.ToolExecutionResult, error) {
 	var data, imageType string
 	var notes []string
@@ -248,14 +252,15 @@ func readImage(ctx context.Context, reader env.BinaryReader, info env.FileInfo, 
 		}
 		data, imageType = toBase64(bytes), mimeType
 	}
-	if !model.vision {
-		notes = append(notes, "The current model does not support images; it sees a placeholder instead.")
-	}
-	message := strings.Join(append([]string{fmt.Sprintf("Read image file [%s].", imageType)}, notes...), " ")
-	return harness.ToolExecutionResult{
+	message := strings.Join(append([]string{fmt.Sprintf("Read image file %s [%s].", path, imageType)}, notes...), " ")
+	result := harness.ToolExecutionResult{
 		Output:      ai.ContentList{ai.ImageContent{Data: data, MimeType: imageType}},
 		Diagnostics: []harness.ToolDiagnostic{{Severity: "info", Code: "image", Message: message}},
-	}, nil
+	}
+	if model.unsupportedBy != "" {
+		result.Details = &ReadToolDetails{ImageUnsupportedByModel: model.unsupportedBy}
+	}
+	return result, nil
 }
 
 // readHead is the decoded start of bytes [start, end) of the file, decoded as

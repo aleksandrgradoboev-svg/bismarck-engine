@@ -2,62 +2,77 @@ package tools
 
 import (
 	"context"
-	"regexp"
-	"strings"
-
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/durable/env"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/pathspell"
 )
 
-var (
-	unicodeSpaces = regexp.MustCompile("[  -   　]")
-	amPMDot       = regexp.MustCompile(`(?i) (AM|PM)\.`)
-)
+// How the file tools turn a model's path into the file they touch: writes
+// take the path as written; reads try it first, then the spellings a model
+// commonly gets wrong (macOS screenshot and accent forms, Unicode spaces
+// typed as plain ones or the reverse).
 
-const narrowNoBreakSpace = " "
+// toolPath is a file a tool works on: the spelling that names it (the path as
+// written, or one varied from it) and its place.
+type toolPath struct{ spelling, absolute string }
 
-// normalizeToolPath replaces Unicode spaces with spaces and drops a leading
-// "@", which models copy from mentions.
-func normalizeToolPath(path string) string {
-	normalized := unicodeSpaces.ReplaceAllString(path, " ")
-	return strings.TrimPrefix(normalized, "@")
+// resolveWriteToolPath is path placed in the environment exactly as written:
+// what write creates or replaces.
+func resolveWriteToolPath(ctx context.Context, e env.ExecutionEnv, path string) (string, error) {
+	return e.AbsolutePath(ctx, path)
 }
 
-// resolveToolPath is the absolute path a tool's path argument names.
-func resolveToolPath(ctx context.Context, e env.ExecutionEnv, path string) (string, error) {
-	return e.AbsolutePath(ctx, normalizeToolPath(path))
-}
-
-// resolveReadToolPath is resolveToolPath, or the first existing variant of
-// it a screenshot name or a copied path may need: a narrow no-break space
-// before AM/PM, NFD, and a typographic apostrophe.
-func resolveReadToolPath(ctx context.Context, e env.ExecutionEnv, path string) (string, error) {
-	resolved, err := resolveToolPath(ctx, e, path)
+// resolveReadToolPath is the existing file path names, for tools that need
+// one: the first of its spellings that exists. Only the given spelling is
+// varied, never the working folder or home folder it is placed in, and each
+// is placed only once the ones before it named nothing. Without a match, or
+// for a path with no other spelling (which is not looked up: opening it
+// reports what is wrong), it is the path as written.
+func resolveReadToolPath(ctx context.Context, e env.ExecutionEnv, path string) (toolPath, error) {
+	absolute, err := resolveWriteToolPath(ctx, e, path)
 	if err != nil {
-		return "", err
+		return toolPath{}, err
 	}
-	nfd := norm.NFD.String(resolved)
-	variants := []string{
-		resolved,
-		amPMDot.ReplaceAllString(resolved, narrowNoBreakSpace+"$1."),
-		nfd,
-		strings.ReplaceAll(resolved, "'", "’"),
-		strings.ReplaceAll(nfd, "'", "’"),
+	written := toolPath{spelling: path, absolute: absolute}
+	seen := map[string]bool{path: true}
+	var others []string
+	for _, spelling := range spellings(path) {
+		if !seen[spelling] {
+			seen[spelling] = true
+			others = append(others, spelling)
+		}
 	}
-	seen := map[string]bool{}
-	for _, variant := range variants {
-		if seen[variant] {
+	if len(others) == 0 {
+		return written, nil
+	}
+	if exists, err := e.Exists(ctx, absolute); err != nil || exists {
+		return written, err
+	}
+	tried := map[string]bool{absolute: true}
+	for _, spelling := range others {
+		absolute, err := resolveWriteToolPath(ctx, e, spelling)
+		if err != nil {
+			return toolPath{}, err
+		}
+		if tried[absolute] {
 			continue
 		}
-		seen[variant] = true
-		exists, err := e.Exists(ctx, variant)
-		if err != nil {
-			return "", err
-		}
-		if exists {
-			return variant, nil
+		tried[absolute] = true
+		if exists, err := e.Exists(ctx, absolute); err != nil || exists {
+			return toolPath{spelling: spelling, absolute: absolute}, err
 		}
 	}
-	return resolved, nil
+	return written, nil
+}
+
+// spellings is path's spellings in the order tried, after path itself. The
+// changed forms of a file:// URL are URLs, so the environment still places
+// each; a malformed one is an ordinary path, as the environment keeps it.
+func spellings(path string) []string {
+	if pathspell.IsFileURL(path) {
+		if forms, err := pathspell.URLForms(path); err == nil {
+			return forms
+		}
+	}
+	return pathspell.Forms(path)
 }

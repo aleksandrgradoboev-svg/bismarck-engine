@@ -116,45 +116,27 @@ func TestEditNFKCFuzzyMatch(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// resolveToCwd: ~, @, unicode-space (path-utils.ts:48-50)
+// resolveToCwd
 // ---------------------------------------------------------------------------
 
 func TestResolveToCwdTilde(t *testing.T) {
 	home, _ := os.UserHomeDir()
-	got := resolveToCwd("~/sub/f.txt", "/base")
+	got, err := resolveToCwd("~/sub/f.txt", "/base")
 	want := filepath.Join(home, "sub", "f.txt")
-	if got != want {
-		t.Fatalf("~ expansion: got %q want %q", got, want)
+	if err != nil || got != want {
+		t.Fatalf("~ expansion: got %q, %v want %q", got, err, want)
 	}
 }
 
-func TestResolveToCwdAtPrefix(t *testing.T) {
-	got := resolveToCwd("@rel/f.txt", "/base")
-	want := filepath.Clean("/base/rel/f.txt")
-	if got != want {
-		t.Fatalf("@ strip: got %q want %q", got, want)
-	}
-}
-
-func TestResolveToCwdUnicodeSpace(t *testing.T) {
-	// A non-breaking space (U+00A0) in the input becomes a regular space.
-	got := resolveToCwd("my file.txt", "/base")
-	want := filepath.Clean("/base/my file.txt")
-	if got != want {
-		t.Fatalf("unicode space fold: got %q want %q", got, want)
-	}
-}
-
-// resolveReadPath macOS curly-quote fallback resolves to an existing file.
-func TestResolveReadPathCurlyQuoteFallback(t *testing.T) {
+// A leading "@" and Unicode spaces are part of a name (upstream 7d0211f5,
+// d5d8eb72).
+func TestResolveToCwdKeepsTheNameAsWritten(t *testing.T) {
 	dir := t.TempDir()
-	// Real file uses the curly apostrophe U+2019.
-	real := filepath.Join(dir, "d’etat.txt")
-	os.WriteFile(real, []byte("x"), 0o644)
-	// User types a straight apostrophe.
-	got := resolveReadPath("d'etat.txt", dir)
-	if got != real {
-		t.Fatalf("curly-quote fallback: got %q want %q", got, real)
+	for _, name := range []string{"@rel", "my\u00a0file.txt", "会議\u3000メモ.md"} {
+		got, err := resolveToCwd(name, dir)
+		if want := filepath.Join(dir, name); err != nil || got != want {
+			t.Fatalf("got %q, %v want %q", got, err, want)
+		}
 	}
 }
 

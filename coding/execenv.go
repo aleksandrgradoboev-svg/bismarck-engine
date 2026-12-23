@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/realpath"
 )
 
 // ExecutionEnv is the filesystem and process-execution environment the agent
@@ -317,7 +319,7 @@ func (e *LocalEnv) CanonicalPath(ctx context.Context, path string) (string, erro
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(e.resolve(path))
+	return realpath.Of(e.resolve(path))
 }
 
 // Exists implements FileSystem.

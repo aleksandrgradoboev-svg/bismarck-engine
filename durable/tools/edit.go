@@ -126,12 +126,13 @@ func NewEditTool() *harness.ToolRegistration {
 			if err != nil {
 				return harness.ToolExecutionResult{}, err
 			}
-			absolute, err := resolveToolPath(ctx, e, path)
+			// Messages and the patch name the spelling found.
+			file, err := resolveReadToolPath(ctx, e, path)
 			if err != nil {
 				return harness.ToolExecutionResult{}, err
 			}
-			return withFileMutationQueue(ctx, e, absolute, func() (harness.ToolExecutionResult, error) {
-				return applyEdit(ctx, e, path, absolute, edits)
+			return withFileMutationQueue(ctx, e, file.absolute, func() (harness.ToolExecutionResult, error) {
+				return applyEdit(ctx, e, file.spelling, file.absolute, edits)
 			})
 		},
 	}

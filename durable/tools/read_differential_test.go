@@ -80,7 +80,7 @@ func referenceRead(bytes []byte, path string, offset float64, hasOffset bool, li
 	if mimeType := imagemime.Detect(bytes); mimeType != "" {
 		return outcomeOf(harness.ToolExecutionResult{
 			Output:      ai.ContentList{ai.ImageContent{Data: toBase64(bytes), MimeType: mimeType}},
-			Diagnostics: []harness.ToolDiagnostic{{Severity: "info", Code: "image", Message: "Read image file [" + mimeType + "]."}},
+			Diagnostics: []harness.ToolDiagnostic{{Severity: "info", Code: "image", Message: "Read image file " + path + " [" + mimeType + "]."}},
 		}, nil)
 	}
 	allLines := strings.Split(jstext.DecodeText(bytes), "\n")

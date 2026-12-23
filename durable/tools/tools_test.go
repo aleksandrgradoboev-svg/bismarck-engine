@@ -283,7 +283,7 @@ func TestReadReturnsImagesByContentAsOneImageBlock(t *testing.T) {
 	if result.IsError {
 		t.Fatal("isError")
 	}
-	if got := diagnosticText(result); got != "Read image file [image/png]." {
+	if got := diagnosticText(result); got != "Read image file image.txt [image/png]." {
 		t.Fatalf("diagnostics = %q", got)
 	}
 }

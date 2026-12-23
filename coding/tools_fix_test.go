@@ -266,43 +266,28 @@ func TestReadNegativeLimitWithOffset(t *testing.T) {
 	}
 }
 
-func TestFindLimitZeroUnlimited(t *testing.T) {
+// A limit below 1 is 1, for find and ls as for grep (upstream 676af1d7).
+func TestFindAndLsLimitsBelowOneAreOne(t *testing.T) {
 	dir := t.TempDir()
 	for _, n := range []string{"a.go", "b.go", "c.go"} {
 		os.WriteFile(filepath.Join(dir, n), nil, 0o644)
 	}
-	// fd treats --max-results 0 as unlimited; pi still computes
-	// resultLimitReached = len >= 0 → the (odd, but faithful) notice appears.
-	r, err := run(t, findTool(dir), map[string]any{"pattern": "*.go", "limit": float64(0)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := resultText(r)
-	for _, n := range []string{"a.go", "b.go", "c.go"} {
-		if !strings.Contains(text, n) {
-			t.Fatalf("limit=0 should be unlimited; missing %s: %q", n, text)
+	for _, limit := range []float64{0, -1, 0.5, 1.9, -1e300} {
+		r, err := run(t, findTool(dir), map[string]any{"pattern": "*.go", "limit": limit})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if !strings.Contains(text, "0 results limit reached") {
-		t.Fatalf("expected pi's limit-0 notice: %q", text)
-	}
-}
-
-func TestFindLimitNegativeNoPanic(t *testing.T) {
-	dir := t.TempDir()
-	for _, n := range []string{"a.go", "b.go"} {
-		os.WriteFile(filepath.Join(dir, n), nil, 0o644)
-	}
-	r, err := run(t, findTool(dir), map[string]any{"pattern": "*.go", "limit": float64(-1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := resultText(r)
-	if !strings.Contains(text, "a.go") || !strings.Contains(text, "b.go") {
-		t.Fatalf("negative limit should not slice/panic: %q", text)
-	}
-	if strings.Contains(text, "limit reached") {
-		t.Fatalf("negative limit should not produce a limit notice: %q", text)
+		listing, notice, _ := strings.Cut(resultText(r), "\n\n")
+		if strings.Contains(listing, "\n") || notice != "[1 results limit reached. Use limit=2 for more, or refine pattern]" {
+			t.Fatalf("find limit=%v: %q", limit, resultText(r))
+		}
+		r, err = run(t, lsTool(dir), map[string]any{"limit": limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := resultText(r); got != "a.go\n\n[1 entries limit reached. Use limit=2 for more]" {
+			t.Fatalf("ls limit=%v: %q", limit, got)
+		}
 	}
 }
 
@@ -833,7 +818,7 @@ func TestMutationQueueDrainsEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	mutationMu.Lock()
-	n := len(mutationLocks)
+	n := len(mutationQueues)
 	mutationMu.Unlock()
 	if n != 0 {
 		t.Fatalf("drained mutation queue entries must be deleted; %d remain", n)

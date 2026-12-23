@@ -314,7 +314,10 @@ func StartSession(cwd string, model *ai.Model, thinkingLevel ...string) (*Sessio
 func StartSessionIn(sessionDir, cwd string, model *ai.Model, thinkingLevel ...string) (*SessionRecorder, error) {
 	dir := DefaultSessionDir(cwd)
 	if sessionDir != "" {
-		dir = normalizePath(sessionDir)
+		var err error
+		if dir, err = normalizePath(sessionDir); err != nil {
+			return nil, err
+		}
 	}
 	if dir == "" {
 		return nil, fmt.Errorf("cannot locate the agent directory: no home directory is set, so there is nowhere to store sessions. Set HOME (or USERPROFILE on Windows), or pass an explicit session directory")
@@ -875,12 +878,17 @@ func readSessionHeaderForDiscovery(path string) *sessionFileHeader {
 // its matches are filtered to cwd — the prologue pi's SessionManager.list and
 // findById share. sessionDir "" means the default per-cwd directory. An
 // explicit directory that is not the default holds sessions from many working
-// directories, so matches are filtered to those whose header cwd is cwd.
+// directories, so matches are filtered to those whose header cwd is cwd. It is
+// read as StartSessionIn reads it; a malformed URL stays as given and names no
+// directory.
 func sessionListingDir(cwd, sessionDir string) (dir string, filterCwd bool, resolvedCwd string) {
 	resolvedCwd, _ = filepath.Abs(cwd)
 	defaultDir := DefaultSessionDir(cwd)
 	if sessionDir == "" {
 		return defaultDir, false, resolvedCwd
+	}
+	if normalized, err := normalizePath(sessionDir); err == nil {
+		sessionDir = normalized
 	}
 	return sessionDir, sessionDir != defaultDir, resolvedCwd
 }

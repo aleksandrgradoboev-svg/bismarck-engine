@@ -64,18 +64,6 @@ func TestReadNamesNoLineForAFractionalStartAtALineLongerThanTheByteLimit(t *test
 	}
 }
 
-func TestReadDropsALeadingAtFromThePath(t *testing.T) {
-	e := newEnv(t)
-	mustWrite(t, e, "notes.txt", "hello")
-	result, err := run(context.Background(), NewReadTool(ReadToolOptions{}), map[string]any{"path": "@notes.txt"}, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := textOutput(result); got != "hello" {
-		t.Fatalf("output = %q", got)
-	}
-}
-
 func TestReadFindsAFileNamedWithATypographicApostrophe(t *testing.T) {
 	e := newEnv(t)
 	mustWrite(t, e, "it’s.txt", "curly")

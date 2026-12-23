@@ -27,7 +27,7 @@ func NewWriteTool() *harness.ToolRegistration {
 			if err != nil {
 				return harness.ToolExecutionResult{}, err
 			}
-			absolute, err := resolveToolPath(ctx, e, path)
+			absolute, err := resolveWriteToolPath(ctx, e, path)
 			if err != nil {
 				return harness.ToolExecutionResult{}, err
 			}
