@@ -263,8 +263,12 @@ Differences from pi found on the way:
 
 - Once the shell had exited, neither an abort nor a timeout reached the background processes that
   kept its output open, and the call waited for them. They are killed now. Those the kill cannot
-  reach (on Windows, or in a session of their own) stop holding the call after a second; pi reads on
-  until they pause.
+  reach (in a session of their own) stop holding the call after a second; pi reads on until they
+  pause.
+- On Windows an abort or a timeout left the programs of Git Bash running: it starts them from a copy
+  of itself that exits, so `taskkill /T` finds no way to them. With the command in `PI_BASH_COMMAND`
+  that includes a command that is a single program. A command now runs in a job object, which is
+  ended with it; what a command that ended leaves in the background keeps running, as before.
 - An environment replaced by an empty one was the host's whole environment, since `exec` takes nil
   for "inherit" (`LocalEnv` and durable's `Local`).
 - The size in "Showing last 50.0KB of line 2 (line is …)" is that line's; pi gives 0B when the output

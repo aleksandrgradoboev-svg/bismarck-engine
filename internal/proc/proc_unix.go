@@ -18,6 +18,13 @@ func SetProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr.Setpgid = true
 }
 
+// Start starts cmd; Release ends what Start keeps on Windows. Here the process
+// group needs no tracking.
+func Start(cmd *exec.Cmd) error { return cmd.Start() }
+
+// Release does nothing here (see Start).
+func Release(*exec.Cmd) {}
+
 // KillProcessTree kills the command's entire process group (pi's
 // killProcessTree). The child is the group leader, so signalling -pid reaches
 // every descendant, not just the direct child.

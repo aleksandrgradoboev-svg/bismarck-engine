@@ -230,12 +230,19 @@ func TestBashExecutionTextSaysWhyTheOutputIsMissing(t *testing.T) {
 	}
 }
 
-func TestBashTimeoutReportsTheShellExit(t *testing.T) {
+// shellPause is a short pause between two writes of a background loop. On
+// Windows it starts no process: on a busy machine that takes longer than the
+// 100ms without output after which a call whose shell has exited ends.
+func shellPause() string {
 	if runtime.GOOS == "windows" {
-		t.Skip("on Windows the deadline cannot kill background processes once the shell is gone")
+		return "read -t 0.02 _ < /dev/zero"
 	}
+	return "sleep 0.02"
+}
+
+func TestBashTimeoutReportsTheShellExit(t *testing.T) {
 	bash := bashTool(t.TempDir(), nil)
-	_, err := run(t, bash, map[string]any{"command": "(while true; do echo tick; sleep 0.02; done) & sleep 0.2; echo boom >&2; exit 3", "timeout": 1})
+	_, err := run(t, bash, map[string]any{"command": "(while true; do echo tick; " + shellPause() + "; done) & sleep 0.2; echo boom >&2; exit 3", "timeout": 1})
 	want := regexp.MustCompile(`(?s)boom.*\n\nCommand timed out after 1 seconds\. The shell exited with code 3 after 0\.\d seconds, but background processes it started kept writing output until the timeout\.$`)
 	if err == nil || !want.MatchString(err.Error()) {
 		t.Errorf("after the shell exited: %v", err)
@@ -249,14 +256,11 @@ func TestBashTimeoutReportsTheShellExit(t *testing.T) {
 // Beyond pi: an abort or a timeout ends the call although a background process
 // outside the reach of the kill keeps writing.
 func TestBashEndsWhenAWriterSurvivesTheKill(t *testing.T) {
-	// The writer ends when the test tells it to, and the test waits for that:
-	// while any Git Bash process lives, all others share its /tmp, here a
-	// directory that is removed after the tests.
-	writer := `trap "" PIPE; ` + "i=0; while [ ! -e stop ] && [ $i -lt 400 ]; do echo tick; i=$((i+1)); sleep 0.05; done; echo > stopped"
-	command := "(" + writer + ") & exit 0"
-	if runtime.GOOS != "windows" {
-		command = "setsid sh -c '" + writer + "' & exit 0"
+	if runtime.GOOS == "windows" {
+		t.Skip("no process gets out of the job of its command")
 	}
+	writer := `trap "" PIPE; ` + "i=0; while [ ! -e stop ] && [ $i -lt 400 ]; do echo tick; i=$((i+1)); sleep 0.05; done; echo > stopped"
+	command := "setsid sh -c '" + writer + "' & exit 0"
 	if _, err := getShellConfig(); err != nil {
 		t.Skip("no bash: ", err)
 	}
@@ -287,11 +291,8 @@ func TestBashEndsWhenAWriterSurvivesTheKill(t *testing.T) {
 // Background processes that hold the output open are killed at the deadline
 // although the shell is gone, not just no longer waited for.
 func TestBashTimeoutKillsWhatTheShellLeftBehind(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows cannot find them once the shell is gone")
-	}
 	dir := t.TempDir()
-	command := "(trap '' PIPE; for i in $(seq 200); do echo tick; echo x >> marks; sleep 0.02; done) & exit 0"
+	command := "(trap '' PIPE; for i in $(seq 200); do echo tick; echo x >> marks; " + shellPause() + "; done) & exit 0"
 	if _, err := run(t, bashTool(dir, nil), map[string]any{"command": command, "timeout": 0.5}); err == nil {
 		t.Fatal("no timeout")
 	}
@@ -309,11 +310,58 @@ func TestBashTimeoutKillsWhatTheShellLeftBehind(t *testing.T) {
 	}
 }
 
+// A timeout kills the programs the shell runs, not just the shell: Git Bash
+// starts them from a copy of itself that is gone by then, so nothing leads
+// from the shell to them. Beyond pi, which leaves them running.
+func TestTimeoutKillsTheProgramsOfTheShell(t *testing.T) {
+	const command = "sh -c 'echo x > started; sleep 2; echo x > survived'; true"
+	runs := map[string]func(dir string) error{
+		"bash tool": func(dir string) error {
+			_, err := run(t, bashTool(dir, nil), map[string]any{"command": command, "timeout": 1})
+			return err
+		},
+		"LocalEnv": func(dir string) error {
+			_, err := NewLocalEnv(dir).Exec(context.Background(), command, &ShellExecOptions{TimeoutSeconds: 1})
+			return err
+		},
+	}
+	for name, exec := range runs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			_ = exec(dir)
+			if _, err := os.Stat(filepath.Join(dir, "started")); err != nil {
+				t.Fatal("the program did not start: ", err)
+			}
+			time.Sleep(2500 * time.Millisecond)
+			if _, err := os.Stat(filepath.Join(dir, "survived")); err == nil {
+				t.Error("the program outlived the timeout")
+			}
+		})
+	}
+}
+
+// A background process outlives a command that ended on its own.
+func TestBackgroundProcessOutlivesItsCommand(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := run(t, bashTool(dir, nil), map[string]any{"command": "(sleep 0.5; echo x > done) > /dev/null 2>&1 &", "timeout": 20}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "done")); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the background process was killed")
+		}
+	}
+}
+
 // An abort between the shell's exit and the drain finds exec no longer
 // watching the context, so the drain has to kill the background processes.
 func TestDrainKillsLeftoversOfAnAbortAtTheExit(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("Windows cannot find them once the shell is gone")
+		t.Skip("needs sh on PATH; TestBashTimeoutKillsWhatTheShellLeftBehind covers the kill")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

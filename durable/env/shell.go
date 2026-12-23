@@ -257,7 +257,7 @@ func (l *Local) Exec(ctx context.Context, command Command, options *ExecOptions)
 	// active set run in one turn: a Cleanup in between would miss a command
 	// that is already running.
 	l.mu.Lock()
-	startErr := cmd.Start()
+	startErr := proc.Start(cmd)
 	if startErr == nil {
 		l.trackLocked(cmd, true)
 	}
@@ -269,6 +269,7 @@ func (l *Local) Exec(ctx context.Context, command Command, options *ExecOptions)
 		stderrR.Close()
 		return ExecResult{}, &ExecutionError{Code: ExecSpawnError, Message: startErr.Error(), Cause: startErr}
 	}
+	defer proc.Release(cmd)
 	defer l.track(cmd, false)
 
 	return l.run(ctx, cmd, stdoutR, stderrR, options)

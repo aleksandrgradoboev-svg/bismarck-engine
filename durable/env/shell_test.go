@@ -269,6 +269,18 @@ func TestReturnsTimeoutsAndRejectsInvalidOnes(t *testing.T) {
 	equal(t, must(e.Exists(ctx, "spawned")), false, "spawned")
 }
 
+// The programs a shell runs die with it at a timeout, also those Git Bash
+// starts from a copy of itself that is gone by then. Beyond pi.
+func TestTimeoutKillsTheProgramsOfTheShell(t *testing.T) {
+	requireBash(t)
+	e := env.NewLocal(tempDir(t))
+	_, err := e.Exec(ctx, env.Script("sh -c 'echo x > started; sleep 2; echo x > survived'; true"), &env.ExecOptions{Timeout: time.Second})
+	execCode(t, err, env.ExecTimeout, "timeout")
+	equal(t, must(e.Exists(ctx, "started")), true, "started")
+	time.Sleep(2500 * time.Millisecond)
+	equal(t, must(e.Exists(ctx, "survived")), false, "survived")
+}
+
 func TestReturnsCallbackErrors(t *testing.T) {
 	requireBash(t)
 	_, err := env.NewLocal(tempDir(t)).Exec(ctx, env.Script("printf out"), &env.ExecOptions{

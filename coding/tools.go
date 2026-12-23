@@ -1029,11 +1029,12 @@ func runBashCommand(ctx context.Context, cmd *exec.Cmd, w io.Writer) (exited *ti
 	// with stdout in write order.
 	cmd.Stdout = pw
 	cmd.Stderr = pw
-	if err := cmd.Start(); err != nil {
+	if err := proc.Start(cmd); err != nil {
 		pw.Close()
 		pr.Close()
 		return nil, err
 	}
+	defer proc.Release(cmd)
 	startedAt := time.Now()
 	// The parent must drop its write end or pr never sees EOF.
 	pw.Close()
@@ -1102,10 +1103,9 @@ drain:
 			}
 			break drain
 		case <-done:
-			// The group outlives its leader on Unix, and killing it ends the
-			// output. Windows cannot find the processes any more, and one that
-			// left the group is not killed either; pi goes on reading those
-			// until they pause, here the call ends.
+			// The group (on Windows the job) outlives its leader, and killing
+			// it ends the output. A process that left the group is not killed;
+			// pi goes on reading those until they pause, here the call ends.
 			done = nil
 			if groupLeft {
 				proc.KillExitedGroup(cmd)

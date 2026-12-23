@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/proc"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/realpath"
 )
 
@@ -402,7 +403,11 @@ func (e *LocalEnv) Exec(ctx context.Context, command string, options *ShellExecO
 	setProcessGroup(cmd)
 	cmd.Cancel = func() error { return killProcessTree(cmd) }
 
-	runErr := cmd.Run()
+	runErr := proc.Start(cmd)
+	if runErr == nil {
+		runErr = cmd.Wait()
+		proc.Release(cmd)
+	}
 	result := ShellResult{Stdout: stdout.String(), Stderr: stderr.String()}
 	if runErr != nil {
 		var exitErr *exec.ExitError
