@@ -3,7 +3,6 @@ package toolsearch
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -22,127 +21,6 @@ func tool(name, description string, properties string) agent.AgentTool {
 		Execute: func(context.Context, string, map[string]any, agent.ToolUpdateFunc) (agent.AgentToolResult, error) {
 			return agent.AgentToolResult{Content: ai.ContentList{ai.TextContent{Text: name}}}, nil
 		}}
-}
-
-func names(matches []Match) []string {
-	out := make([]string, len(matches))
-	for i, m := range matches {
-		out[i] = m.Name
-	}
-	return out
-}
-
-// TestTokenize is pi's "splits camelCase and snake_case, drops stop words, and
-// folds plurals".
-func TestTokenize(t *testing.T) {
-	if got := Tokenize("listIssues for the GitHub_repo"); !slices.Equal(got, []string{"list", "issue", "git", "hub", "repo"}) {
-		t.Fatalf("got %q", got)
-	}
-	if got := Tokenize("searches queries HTTPServer"); !slices.Equal(got, []string{"search", "query", "http", "server"}) {
-		t.Fatalf("got %q", got)
-	}
-	// Only ASCII letters and digits make terms, as in pi.
-	if got := Tokenize("реквизиты документа"); len(got) != 0 {
-		t.Fatalf("Cyrillic made terms: %q", got)
-	}
-}
-
-var documents = func() []Document {
-	tools := []agent.AgentTool{
-		tool("mcp__github__list_issues", "List issues in a repository.", `"state":{"type":"string","description":"open or closed"}`),
-		tool("mcp__github__create_pull_request", "Open a pull request.", ""),
-		tool("mcp__linear__search_issues", "Search Linear issues by text.", ""),
-		tool("mcp__docs__search", "Search the documentation.", ""),
-	}
-	out := make([]Document, len(tools))
-	for i, t := range tools {
-		out[i] = NewDocument(t, nil)
-	}
-	return out
-}()
-
-// pi's "ranks a tool first when the query is its name" (ae823bc0, #11331),
-// with the ranker tool_search and codemode use.
-func TestRankerRanksAToolFirstWhenTheQueryIsItsName(t *testing.T) {
-	named := []Document{
-		NewDocument(tool("mcp__app__queue_read", "Read a queued message of this thread.", ""), nil),
-		NewDocument(tool("mcp__dev-app__thread_read", "Read durable state and a paginated timeline from any thread. The default view returns user messages, assistant messages and plans. Continue with afterPosition until hasMore is false.", ""), nil),
-	}
-	ranker := Ranker{NamesFirst: true}
-	for _, query := range []string{"thread_read", "dev_app__thread_read", "mcp__dev-app__thread_read", "Thread_Read", "thread read"} {
-		if got := ranker.Rank(query, named, 1); len(got) != 1 || got[0].Name != "mcp__dev-app__thread_read" {
-			t.Fatalf("%q: %v", query, got)
-		}
-	}
-	// Partial names still rank by BM25.
-	if got := ranker.Rank("read", named, 1); len(got) != 1 || got[0].Name != "mcp__app__queue_read" {
-		t.Fatalf("read: %v", got)
-	}
-	// Without NamesFirst, as pi's durable search ranks, BM25 decides.
-	if got := (Ranker{}).Rank("thread_read", named, 1); len(got) != 1 || got[0].Name != "mcp__app__queue_read" {
-		t.Fatalf("plain BM25: %v", got)
-	}
-}
-
-// TestRankerRanks is pi's "ranks by term relevance and respects the limit".
-func TestRankerRanks(t *testing.T) {
-	r := Ranker{}
-	if got := names(r.Rank("issue", documents, 8)); !slices.Equal(got, []string{"mcp__linear__search_issues", "mcp__github__list_issues"}) {
-		t.Fatalf("issue: %v", got)
-	}
-	if got := r.Rank("pull requests", documents, 8); len(got) == 0 || got[0].Name != "mcp__github__create_pull_request" {
-		t.Fatalf("pull requests: %v", got)
-	}
-	if got := r.Rank("search", documents, 1); len(got) != 1 {
-		t.Fatalf("limit: %v", got)
-	}
-	// Property names and descriptions are searchable.
-	if got := names(r.Rank("closed", documents, 8)); !slices.Equal(got, []string{"mcp__github__list_issues"}) {
-		t.Fatalf("closed: %v", got)
-	}
-}
-
-// TestRankerScoresMatchPi pins the scores pi's Bm25Ranker gives the same
-// documents, captured by running tool.ts v1.2.0 under Node 24.
-func TestRankerScoresMatchPi(t *testing.T) {
-	for _, c := range []struct {
-		query string
-		want  string
-	}{
-		{"issue", "mcp__linear__search_issues=1.084287722691 mcp__github__list_issues=1.046298079853"},
-		{"pull requests", "mcp__github__create_pull_request=3.699577651331"},
-		{"search", "mcp__docs__search=1.169191165904 mcp__linear__search_issues=1.084287722691"},
-		{"closed", "mcp__github__list_issues=1.116509309124"},
-		{"search issues docs", "mcp__docs__search=2.987902458341 mcp__linear__search_issues=2.168575445383 mcp__github__list_issues=1.046298079853"},
-	} {
-		var parts []string
-		for _, m := range (Ranker{}).Rank(c.query, documents, 8) {
-			parts = append(parts, fmt.Sprintf("%s=%.12f", m.Name, m.Score))
-		}
-		if got := strings.Join(parts, " "); got != c.want {
-			t.Errorf("%s:\n got %s\nwant %s", c.query, got, c.want)
-		}
-	}
-}
-
-// TestRankerFindsNothing is pi's "returns nothing for unknown or empty
-// queries".
-func TestRankerFindsNothing(t *testing.T) {
-	r := Ranker{}
-	for _, query := range []string{"kubernetes", "the", "tickets"} {
-		if got := r.Rank(query, documents, 8); len(got) != 0 {
-			t.Fatalf("%s: %v", query, got)
-		}
-	}
-}
-
-// TestDocumentNamespace is pi's "includes the namespace in the search text".
-func TestDocumentNamespace(t *testing.T) {
-	document := NewDocument(tool("mcp__x__run", "Run it.", ""), &coding.ToolNamespace{Name: "mcp__x", Description: "Kubernetes cluster tools"})
-	got := Ranker{}.Rank("kubernetes", []Document{document}, 8)
-	if len(got) != 1 || got[0].Name != "mcp__x__run" || got[0].Score <= 0 {
-		t.Fatalf("got %v", got)
-	}
 }
 
 func session(t *testing.T) *coding.Session {
@@ -213,9 +91,9 @@ func TestToolSearchLoads(t *testing.T) {
 	}
 }
 
-// The tool ranks names first (pi ae823bc0, #11331): with a limit of 1 the
-// query thread_read loads the tool of that name, which plain BM25 ranks below
-// the shorter description sharing its words.
+// A tool's name weighs more than its description (pi ae823bc0, #11331): with a
+// limit of 1 the query thread_read loads the tool of that name, and not the one
+// with the shorter description sharing its words.
 func TestToolSearchLoadsTheToolTheQueryNames(t *testing.T) {
 	sess := session(t)
 	def := Definition(sess)
@@ -260,5 +138,24 @@ func TestToolSearchRejects(t *testing.T) {
 func TestDescriptionIsStable(t *testing.T) {
 	if strings.Contains(Description, "mcp__") || !strings.Contains(Description, "always use `tool_search`") {
 		t.Fatalf("description:\n%s", Description)
+	}
+}
+
+// The namespace's text finds its tools, once however many of them share it.
+func TestToolSearchMatchesTheNamespace(t *testing.T) {
+	sess := session(t)
+	def := Definition(sess)
+	cluster := &coding.ToolNamespace{Name: "mcp__x", Description: "Kubernetes cluster tools"}
+	sess.RegisterTools(def,
+		coding.ToolDefinition{Tool: tool("mcp__x__run", "Run it.", ""), Exposure: coding.ToolExposureDeferred, Namespace: cluster},
+		coding.ToolDefinition{Tool: tool("mcp__x__stop", "Stop it.", ""), Exposure: coding.ToolExposureCodemode, Namespace: cluster},
+		coding.ToolDefinition{Tool: tool("mcp__y__run", "Run it.", ""), Exposure: coding.ToolExposureDeferred},
+	)
+	result, err := run(t, def, map[string]any{"query": "kubernetes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Details.(Details).Loaded; !slices.Equal(got, []string{"mcp__x__run", "mcp__x__stop"}) {
+		t.Fatalf("loaded %v", got)
 	}
 }

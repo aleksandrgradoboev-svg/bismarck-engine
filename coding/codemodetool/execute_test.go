@@ -250,64 +250,176 @@ func toolDescription(s *coding.Session, name string) string {
 	return ""
 }
 
+func (h *harness) section() string {
+	section, _ := h.sess.PromptSection(ToolName)
+	return section
+}
+
+// pi "presents callable tools per codemode.mode".
 func TestPresentsCallableToolsPerMode(t *testing.T) {
 	h := setup(t, coding.SessionOptions{})
-	h.sess.SetActiveTools([]string{"read", "echo", ToolName})
-	if d := toolDescription(h.sess, "echo"); !strings.Contains(d, "Codemode: `tools.echo(args)` resolves to") || strings.Contains(d, "codemode tool declaration:") {
-		t.Fatalf("on: echo:\n%s", d)
+	// on: declared tools that resolve to a value say how scripts call them,
+	// those that resolve to their text say nothing, and neither is listed in the
+	// codemode section.
+	h.sess.SetActiveTools([]string{"read", "echo", "stats", ToolName})
+	if d := toolDescription(h.sess, "stats"); d != "Return structured stats\n\nCodemode: `tools.stats(args)` resolves to `{ files, names }`." {
+		t.Fatalf("on: stats:\n%s", d)
 	}
-	if d := toolDescription(h.sess, ToolName); strings.Contains(d, "### `echo`") {
-		t.Fatalf("on: codemode lists echo:\n%s", d)
+	if d := toolDescription(h.sess, "echo"); d != "Echo text back.\n\nSecond paragraph." {
+		t.Fatalf("on: echo:\n%s", d)
 	}
 	h.run("return 1")
 	if !slices.Contains(h.model.requests[0], "echo") || !strings.Contains(h.model.prompts[0], "\n- read: ") {
 		t.Fatalf("on: request %v", h.model.requests[0])
 	}
+	if strings.Contains(h.model.prompts[0], "<codemode>") {
+		t.Fatalf("on: section:\n%s", h.section())
+	}
 
-	// only: codemode lists echo, which stays active but is left out of
-	// requests.
+	// only: the codemode section lists echo, which stays active but is left out
+	// of requests.
 	h.mode = ModeOnly
 	h.sess.SetActiveTools([]string{"read", "echo", ToolName})
-	if d := toolDescription(h.sess, "echo"); strings.Contains(d, "Codemode: `tools.echo") {
-		t.Fatalf("only: echo:\n%s", d)
-	}
-	codemode := toolDescription(h.sess, ToolName)
-	if !strings.Contains(codemode, "### `echo`") || strings.Contains(codemode, "### `stats`") {
-		t.Fatalf("only: codemode:\n%s", codemode)
+	if d := toolDescription(h.sess, "read"); strings.Contains(d, "Codemode: `tools.read") {
+		t.Fatalf("only: read:\n%s", d)
 	}
 	before := len(h.model.requests)
 	h.run("return 1")
+	section := h.section()
 	request, prompt := h.model.requests[before], h.model.prompts[before]
+	if !strings.Contains(section, "### `echo`") || strings.Contains(section, "### `stats`") || !strings.Contains(prompt, section) {
+		t.Fatalf("only: section:\n%s", section)
+	}
 	if !slices.Contains(request, ToolName) || slices.Contains(request, "echo") || slices.Contains(request, "read") {
 		t.Fatalf("only: request %v", request)
 	}
-	// The prompt's tool list matches the declarations, and hidden tools'
-	// guidelines move from the rules to their codemode sections.
-	if strings.Contains(prompt, "\n- read: ") || !strings.Contains(prompt, "\n- codemode: ") || strings.Contains(prompt, "Use read to examine files") {
+	// The prompt's tool list matches the declarations (#10192), and hidden
+	// tools' guidelines move from the rules to the codemode section (#10343).
+	if strings.Contains(prompt, "\n- read: ") || !strings.Contains(prompt, "\n- codemode: ") {
 		t.Fatalf("only: prompt:\n%s", prompt)
 	}
-	if !strings.Contains(codemode, "- Use read to examine files instead of cat or sed.") {
-		t.Fatalf("only: codemode lacks read's guideline:\n%s", codemode)
+	const guideline = "Use read to examine files instead of cat or sed."
+	if !strings.Contains(section, "- "+guideline) || strings.Contains(strings.Replace(prompt, section, "", 1), guideline) {
+		t.Fatalf("only: guideline:\n%s", prompt)
 	}
 
-	// Without codemode, tools keep their plain descriptions.
-	h.sess.SetActiveTools([]string{"echo"})
-	if d := toolDescription(h.sess, "echo"); d != "Echo text back.\n\nSecond paragraph." {
-		t.Fatalf("plain echo: %q", d)
+	// Without codemode, tools keep their plain descriptions, and the next
+	// prompt drops the section.
+	h.sess.SetActiveTools([]string{"stats"})
+	if d := toolDescription(h.sess, "stats"); d != "Return structured stats" {
+		t.Fatalf("plain stats: %q", d)
+	}
+	h.model.respond(&ai.AssistantMessage{StopReason: ai.StopStop, Content: ai.ContentList{ai.TextContent{Text: "done"}}})
+	if _, err := h.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if last := h.model.prompts[len(h.model.prompts)-1]; strings.Contains(last, "<codemode>") || h.section() != "" {
+		t.Fatalf("section after codemode left:\n%s", last)
 	}
 }
 
-func TestDescribeToolShowsUnlistedGuidelines(t *testing.T) {
+func okTool(name string) agent.AgentTool {
+	return agent.AgentTool{Name: name, Label: name, Description: name + ".", Parameters: ai.Object(),
+		Execute: func(context.Context, string, map[string]any, agent.ToolUpdateFunc) (agent.AgentToolResult, error) {
+			return agent.AgentToolResult{Content: ai.ContentList{ai.TextContent{Text: name}}}, nil
+		}}
+}
+
+func directCall(name string) *ai.AssistantMessage {
+	return &ai.AssistantMessage{StopReason: ai.StopToolUse, Content: ai.ContentList{
+		ai.ToolCall{ID: fmt.Sprintf("d%d", time.Now().UnixNano()), Name: name, Arguments: map[string]any{}},
+	}}
+}
+
+// pi "keeps a direct tool activated during a run declared in mode only until
+// the codemode section lists it".
+func TestActivatedToolStaysDeclaredUntilListed(t *testing.T) {
+	h := setup(t, coding.SessionOptions{})
+	h.mode = ModeOnly
+	activate := okTool("activate")
+	activate.Execute = func(context.Context, string, map[string]any, agent.ToolUpdateFunc) (agent.AgentToolResult, error) {
+		h.sess.SetActiveTools(append(h.sess.ActiveToolNames(), "echo"))
+		return agent.AgentToolResult{Content: ai.ContentList{ai.TextContent{Text: "ok"}}}, nil
+	}
+	h.sess.RegisterTools(coding.ToolDefinition{Tool: activate, Exposure: coding.ToolExposureModelOnly})
+	h.sess.SetActiveTools([]string{"activate", ToolName})
+	h.model.respond(directCall("activate"))
+	if _, err := h.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(h.model.requests[1], "echo") {
+		t.Fatalf("second request %v", h.model.requests[1])
+	}
+	// The next prompt's section lists it, and the request leaves it out.
+	if _, err := h.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if last := h.model.requests[len(h.model.requests)-1]; slices.Contains(last, "echo") || !strings.Contains(h.section(), "### `echo`") {
+		t.Fatalf("next prompt declares %v; section:\n%s", last, h.section())
+	}
+}
+
+// pi "lists the namespaces of codemode and deferred tools, and names only the
+// codemode tools".
+func TestSectionListsNamespaces(t *testing.T) {
+	h := setup(t, coding.SessionOptions{},
+		coding.ToolDefinition{Tool: okTool("note_add"), Exposure: coding.ToolExposureCodemode},
+		coding.ToolDefinition{Tool: okTool("note_find"), Exposure: coding.ToolExposureDeferred, Namespace: &coding.ToolNamespace{Name: "notes", Description: "Shared notes"}},
+	)
+	h.run("return 1")
+	want := "<codemode>\nTools scripts can call: note_add\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- notes: Shared notes\n</codemode>"
+	if prompt := h.model.prompts[0]; !strings.Contains(prompt, want) {
+		t.Fatalf("prompt:\n%s", prompt)
+	}
+}
+
+// pi "says a tool only scripts reach is callable from a codemode script when
+// the model calls it directly".
+func TestDirectCallOfAScriptOnlyTool(t *testing.T) {
+	h := setup(t, coding.SessionOptions{}, coding.ToolDefinition{Tool: okTool("note_add"), Exposure: coding.ToolExposureCodemode})
+	direct := func(name string) string {
+		h.model.respond(directCall(name))
+		if _, err := h.sess.Run(context.Background(), "go"); err != nil {
+			t.Fatal(err)
+		}
+		text := ""
+		for _, m := range h.sess.History() {
+			switch r := m.(type) {
+			case ai.ToolResultMessage:
+				text = r.Content[0].(ai.TextContent).Text
+			case *ai.ToolResultMessage:
+				text = r.Content[0].(ai.TextContent).Text
+			}
+		}
+		return text
+	}
+	if got := direct("note_add"); got != "Tool note_add is not available as a direct tool call: call it from a codemode script, as `await tools.note_add(args)`" {
+		t.Fatalf("note_add: %s", got)
+	}
+	if got := direct("nope"); got != "Tool nope not found" {
+		t.Fatalf("nope: %s", got)
+	}
+	// Without codemode active, nothing says to call it from a script.
+	h.sess.SetActiveTools([]string{"echo"})
+	if got := direct("note_add"); got != "Tool note_add not found" {
+		t.Fatalf("without codemode: %s", got)
+	}
+}
+
+// pi "lists hidden direct tools with their guidelines whatever the budget, and
+// shows them through api()".
+func TestApiShowsHiddenToolsGuidelines(t *testing.T) {
 	h := setup(t, coding.SessionOptions{})
 	h.mode = ModeOnly
 	zero := 0
 	h.budget = &zero
 	h.sess.SetActiveTools([]string{"read", ToolName})
-	if strings.Contains(toolDescription(h.sess, ToolName), "### `read`") {
-		t.Fatal("read listed with a zero budget")
+	text := resultText(t, h.run(`text(await api("read"))`))
+	if !strings.Contains(text, "// - Use read to examine files instead of cat or sed.") {
+		t.Fatalf("api:\n%s", text)
 	}
-	if text := resultText(t, h.run(`text(await describeTool("read"))`)); !strings.Contains(text, "- Use read to examine files instead of cat or sed.") {
-		t.Fatalf("describeTool:\n%s", text)
+	if s := h.section(); !strings.Contains(s, "### `read`") || !strings.Contains(s, "- Use read to examine files instead of cat or sed.") {
+		t.Fatalf("section:\n%s", s)
 	}
 }
 
@@ -415,7 +527,7 @@ func TestDescriptionSummarizesUnionAndMultiLineOutputTypes(t *testing.T) {
 	h.sess.SetActiveTools([]string{"process", "entries", "count", ToolName})
 	for name, want := range map[string]string{
 		"process": "process tool\n\nCodemode: `tools.process(args)` resolves to `{ action: \"start\", process } | { action: \"list\", processes, truncated? }`.",
-		"entries": "entries tool\n\nCodemode: `tools.entries(args)` resolves to a value; `await describeTool(\"entries\")` shows its type.",
+		"entries": "entries tool\n\nCodemode: `tools.entries(args)` resolves to a value; `await api(\"entries\")` shows its type.",
 		"count":   "count tool\n\nCodemode: `tools.count(args)` resolves to `number`.",
 	} {
 		if got := toolDescription(h.sess, name); got != want {
@@ -590,11 +702,17 @@ func TestOutputAtItemLimitIsLinear(t *testing.T) {
 		return elapsed
 	}
 	// The growth, not the time, which depends on the machine: linear work
-	// takes 8 times as long, quadratic work 64 times.
-	eighth, whole := run(12_500), run(100_000)
-	t.Logf("12,500 items: %v, 100,000 items: %v", eighth, whole)
-	if whole > 12*eighth {
-		t.Fatalf("12,500 items took %v, 100,000 items %v", eighth, whole)
+	// takes 8 times as long, quadratic work 64 times. A busy machine can slow
+	// one of the two runs, so only growth seen every time counts.
+	for attempt := 1; ; attempt++ {
+		eighth, whole := run(12_500), run(100_000)
+		t.Logf("12,500 items: %v, 100,000 items: %v", eighth, whole)
+		if whole <= 12*eighth {
+			return
+		}
+		if attempt == 3 {
+			t.Fatalf("12,500 items took %v, 100,000 items %v", eighth, whole)
+		}
 	}
 }
 
@@ -843,12 +961,10 @@ func TestNonObjectArguments(t *testing.T) {
 	}
 }
 
-func TestScriptReach(t *testing.T) {
-	if all, _ := ScriptReach(`const r = await searchTools("docs")`); !all {
-		t.Fatal("discovery global not seen")
-	}
-	all, words := ScriptReach(`await tools["mcp__docs__" + name]({})`)
-	if all || !slices.Contains(words, "mcp__docs__") || !slices.Contains(words, "tools") {
+// A script waits for its tools itself, so a host registers nothing ahead.
+func TestReachesNothingAhead(t *testing.T) {
+	def := Definition(Options{})
+	if all, words := def.ReachesTools(map[string]any{"code": `await searchTools("docs"); tools.mcp__docs__search`}); all || len(words) > 0 {
 		t.Fatalf("%v %v", all, words)
 	}
 }
@@ -868,5 +984,29 @@ func TestTruncationKeepsWholeCharacters(t *testing.T) {
 	got := out[0].(ai.TextContent).Text
 	if want := "Warning: truncated output (original token count: 8)\nTotal output lines: 1\n\naaa…6 tokens truncated…bbb\n\n"; !strings.HasPrefix(got, want) {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Codemode activated after the prompt's sections were written hides no direct
+// tool in mode only: no section lists them yet. The next prompt's does.
+func TestLateActivationKeepsDirectToolsDeclared(t *testing.T) {
+	h := setup(t, coding.SessionOptions{})
+	h.mode = ModeOnly
+	h.sess.SetActiveTools([]string{"echo"})
+	late := h.sess.AddBeforeRun(func(context.Context) {
+		h.sess.SetActiveTools(append(h.sess.ActiveToolNames(), ToolName))
+	})
+	if _, err := h.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	late()
+	if got := h.model.requests[0]; !slices.Contains(got, "echo") || !slices.Contains(got, ToolName) || h.section() != "" {
+		t.Fatalf("first request %v, section:\n%s", got, h.section())
+	}
+	if _, err := h.sess.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.model.requests[1]; slices.Contains(got, "echo") || !strings.Contains(h.section(), "### `echo`") {
+		t.Fatalf("second request %v, section:\n%s", got, h.section())
 	}
 }

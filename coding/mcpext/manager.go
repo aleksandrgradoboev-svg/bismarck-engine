@@ -3,6 +3,7 @@ package mcpext
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/mcp"
 )
@@ -62,6 +64,10 @@ type managedServer struct {
 	// ready is closed when the connection attempt started for the server
 	// connected or failed.
 	ready chan struct{}
+	// pending is the ready channel of the last attempt that scripts may wait
+	// for: the server has tools not declared to the model, and had none
+	// registered when the attempt started (pi declarePending).
+	pending chan struct{}
 }
 
 // Manager connects MCP servers and adapts their tools. It is safe for
@@ -211,12 +217,72 @@ func (m *Manager) startConnection(s *managedServer) {
 		return
 	}
 	s.conn, s.ready = conn, ready
+	if hasIndirectTools(s.entry) {
+		s.pending = ready
+	}
 	m.mu.Unlock()
 	m.changed()
 	go func() {
 		defer close(ready)
 		_, _ = conn.Client(context.Background())
 	}()
+}
+
+// connectingServer is a server whose tools scripts may call before they are
+// registered.
+type connectingServer struct {
+	namespace *coding.ToolNamespace
+	// ready is closed when the attempt ended, its tools registered by then.
+	ready <-chan struct{}
+	// failure is why the tools will not come, once ready is closed.
+	failure func() error
+}
+
+// connecting are the servers whose attempt is still running.
+func (m *Manager) connecting() []connectingServer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []connectingServer
+	for _, s := range m.servers {
+		if s.pending == nil {
+			continue
+		}
+		select {
+		case <-s.pending:
+			s.pending = nil
+			continue
+		default:
+		}
+		out = append(out, connectingServer{
+			namespace: ServerNamespace(s.entry.Name, s.entry.Config.Description, ""),
+			ready:     s.pending,
+			failure:   func() error { return m.connectFailure(s) },
+		})
+	}
+	return out
+}
+
+// connectFailure is the first line of a failed connection's error, or that the
+// server needs a sign-in; nil for any other state.
+func (m *Manager) connectFailure(s *managedServer) error {
+	m.mu.Lock()
+	conn := s.conn
+	m.mu.Unlock()
+	if conn == nil {
+		return nil
+	}
+	switch conn.State() {
+	case StateNeedsAuth:
+		return errors.New("it needs a sign-in")
+	case StateFailed:
+	default:
+		return nil
+	}
+	text := firstLine(conn.Error())
+	if text == "" {
+		text = "unknown error"
+	}
+	return errors.New(text)
 }
 
 func (m *Manager) isCurrent(s *managedServer, conn *Connection) bool {
@@ -501,10 +567,10 @@ func truncateUnits(text string, max int) string {
 // line of the configured description, or of the server's instructions once
 // connected. Heading lines that end in ":" ("Azure MCP server usage rules:")
 // are skipped when a line follows.
-func serverSummary(s ServerListing) string {
-	text := jstext.Trim(s.Entry.Config.Description)
+func serverSummary(description, instructions string) string {
+	text := jstext.Trim(description)
 	if text == "" {
-		text = jstext.Trim(s.Instructions)
+		text = jstext.Trim(instructions)
 	}
 	first, rest, _ := strings.Cut(text, "\n")
 	first = jstext.Trim(first)
@@ -563,7 +629,7 @@ func RenderServersSection(servers []ServerListing) string {
 		if count == 1 {
 			plural = ""
 		}
-		return []string{fmt.Sprintf("- … %d more server%s; find their tools with searchTools()", count, plural)}
+		return []string{fmt.Sprintf("- … %d more server%s; find their tools with api()", count, plural)}
 	}
 	// Characters of the intro, the first kept server lines without
 	// descriptions, and the omission line.
@@ -584,7 +650,7 @@ func RenderServersSection(servers []ServerListing) string {
 	for i, s := range listed[:kept] {
 		summary := ""
 		if perServer > 0 {
-			summary = truncateUnits(serverSummary(s), perServer)
+			summary = truncateUnits(serverSummary(s.Entry.Config.Description, s.Instructions), perServer)
 		}
 		if summary != "" {
 			lines = append(lines, heads[i]+": "+summary)
@@ -596,17 +662,22 @@ func RenderServersSection(servers []ServerListing) string {
 	return strings.Join(lines, "\n")
 }
 
-// ServersSection is the mcp_servers section for the servers as they are now;
-// a host sets it as a system prompt section before every prompt, under
+// ServersSection is the mcp_servers section for the servers as they are now,
+// without those whose namespace is among listed: the codemode section lists
+// them. A host sets it as a system prompt section before every prompt, under
 // ServersSectionName. Empty means no section.
-func (m *Manager) ServersSection() string {
+func (m *Manager) ServersSection(listed ...string) string {
 	m.mu.Lock()
-	listings := make([]ServerListing, len(m.servers))
-	for i, s := range m.servers {
-		listings[i] = ServerListing{Entry: s.entry}
-		if s.conn != nil {
-			listings[i].Instructions = s.conn.Instructions()
+	listings := make([]ServerListing, 0, len(m.servers))
+	for _, s := range m.servers {
+		if slices.Contains(listed, Namespace(s.entry.Name)) {
+			continue
 		}
+		listing := ServerListing{Entry: s.entry}
+		if s.conn != nil {
+			listing.Instructions = s.conn.Instructions()
+		}
+		listings = append(listings, listing)
 	}
 	m.mu.Unlock()
 	return RenderServersSection(listings)
@@ -677,15 +748,26 @@ func (m *Manager) WaitForServers(ctx context.Context, names ...string) error {
 
 // WaitForReach waits for the servers a tool that reaches other tools needs:
 // every server when all is set, else those whose namespace one of the words
-// contains (a codemode script naming mcp__docs, for example).
+// contains, compared without case and punctuation as codemode resolves members.
 func (m *Manager) WaitForReach(ctx context.Context, all bool, words []string) error {
 	return m.waitFor(ctx, func(s *managedServer) bool {
 		if all {
 			return true
 		}
-		ns := Namespace(s.entry.Name)
-		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(w, ns) })
+		ns := comparableName(Namespace(s.entry.Name))
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(comparableName(w), ns) })
 	})
+}
+
+// comparableName is codemode.ComparableName; importing that package for it
+// would pull the codemode sandbox (wazero) into every MCP host.
+func comparableName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, jstext.ToLower(name))
 }
 
 // WaitForTool waits for the server a call to tool needs: its owner for an MCP
@@ -817,14 +899,29 @@ func (m *Manager) Reconnect(ctx context.Context, name string) error {
 	}
 	ready := make(chan struct{})
 	s.ready = ready
+	// Pending like a first connect while the server has no tools registered,
+	// such as after a failure (pi declarePendingReconnect).
+	declare := hasIndirectTools(s.entry) && len(m.serverTools[name]) == 0
+	if declare {
+		s.pending = ready
+	}
 	m.mu.Unlock()
-	var err error
-	func() {
+	if declare {
+		m.changed()
+	}
+	if previous != nil {
+		<-previous
+	}
+	err := conn.Reconnect(ctx)
+	if ctx.Err() == nil {
+		close(ready)
+		return err
+	}
+	// The caller gave up, but the attempt goes on: whoever waits for the server
+	// waits for its end.
+	go func() {
 		defer close(ready)
-		if previous != nil {
-			<-previous
-		}
-		err = conn.Reconnect(ctx)
+		conn.waitOpening()
 	}()
 	return err
 }

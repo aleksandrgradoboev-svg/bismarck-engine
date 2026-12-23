@@ -51,9 +51,11 @@ type SessionOptions struct {
 	// CustomTools are appended to the resolved built-in set.
 	CustomTools []agent.AgentTool
 	// OnPrepareLoadoutError receives the error or panic of a tool's
-	// PrepareLoadout hook, whose changes are then left out (pi reports it as an
-	// extension error, event "prepare_loadout"). It is called with the session's
-	// tool registry locked, so it must not call back into the Session.
+	// PrepareLoadout hook, whose changes are then left out, and the panic of its
+	// PromptSection or DirectCallError hook, which then has no answer (pi
+	// reports them as extension errors, events "prepare_loadout" and
+	// "direct_call_error"). It may be called with the session's tool registry
+	// locked, so it must not call back into the Session.
 	OnPrepareLoadoutError func(tool string, err error)
 
 	SystemPrompt string
@@ -734,6 +736,8 @@ func NewSession(opts SessionOptions) *Session {
 		OnResponse:      opts.OnResponse,
 		BeforeToolCall:  opts.BeforeToolCall,
 		AfterToolCall:   withToolResultImageNormalization(opts.AfterToolCall, sess.imageResizeOptions),
+
+		MissingToolError: func(call ai.ToolCall) string { return sess.directCallError(call.Name) },
 		// Records a tool's nested calls on its result message.
 		PrepareToolResultMessage: sess.attachNestedCalls,
 

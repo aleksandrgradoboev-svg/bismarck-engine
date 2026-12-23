@@ -153,6 +153,20 @@ func TestRunToolCallValidatesRunsHooksAndReportsFailures(t *testing.T) {
 	if d := RunToolCall(ctx, runCall("d", "missing", map[string]any{}), opts); !d.IsError || outcomeText(d) != "Tool missing not found" {
 		t.Errorf("unknown tool = %+v, want error outcome \"Tool missing not found\"", d)
 	}
+	// pi "answers a call of a tool it does not have with missingToolError's
+	// text, else not found".
+	withText := opts
+	withText.MissingToolError = func(call ai.ToolCall) string {
+		if call.Name == "hidden" {
+			return "Call hidden from a script"
+		}
+		return ""
+	}
+	for name, want := range map[string]string{"hidden": "Call hidden from a script", "missing": "Tool missing not found"} {
+		if d := RunToolCall(ctx, runCall("m", name, map[string]any{}), withText); !d.IsError || outcomeText(d) != want {
+			t.Errorf("missing tool %s = %+v, want error outcome %q", name, d, want)
+		}
+	}
 	// Error results keep their details.
 	if e := RunToolCall(ctx, runCall("e", "failing", map[string]any{}), opts); !e.IsError || !reflect.DeepEqual(e.Result.Details, map[string]any{"partial": true}) {
 		t.Errorf("isError result = %+v, want an error outcome keeping details {partial: true}", e)

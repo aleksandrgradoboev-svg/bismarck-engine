@@ -2,6 +2,8 @@ package coding
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -283,5 +285,146 @@ func TestExecuteToolSkipsModelOnly(t *testing.T) {
 	out := sess.ExecuteTool(context.Background(), "p", "chat", map[string]any{}, nil)
 	if !out.IsError {
 		t.Fatalf("model-only tool ran: %+v", out)
+	}
+}
+
+// TestPendingNamespaces: a namespace is pending until settled, a second
+// declaration replaces the first without ending it, and only the first settle
+// of each counts.
+func TestPendingNamespaces(t *testing.T) {
+	sess := registrySession(t, SessionOptions{})
+	names := func() (out []string) {
+		for _, p := range sess.PendingNamespaces() {
+			out = append(out, p.Namespace().Name+":"+p.Namespace().Description)
+		}
+		return out
+	}
+	settleFirst := sess.RegisterPendingNamespace(ToolNamespace{Name: "lab", Description: "one"})
+	sess.RegisterPendingNamespace(ToolNamespace{Name: "docs"})
+	first := sess.PendingNamespaces()[0]
+	settleSecond := sess.RegisterPendingNamespace(ToolNamespace{Name: "lab", Description: "two"})
+	second := sess.PendingNamespaces()[0]
+	if got := names(); !slices.Equal(got, []string{"lab:two", "docs:"}) {
+		t.Fatalf("pending %v", got)
+	}
+	settleFirst(errors.New("gone"))
+	<-first.Done()
+	if first.Err() == nil || first.Err().Error() != "gone" || second.Err() != nil {
+		t.Fatalf("errors %v, %v", first.Err(), second.Err())
+	}
+	if got := names(); !slices.Equal(got, []string{"lab:two", "docs:"}) {
+		t.Fatalf("the replaced declaration's end removed the new one: %v", got)
+	}
+	settleSecond(nil)
+	settleSecond(errors.New("late"))
+	<-second.Done()
+	if second.Err() != nil || !slices.Equal(names(), []string{"docs:"}) {
+		t.Fatalf("after settle: %v, %v", second.Err(), names())
+	}
+}
+
+// TestToolPromptSection: the hook runs before every prompt, active or not,
+// ahead of AddBeforeRun functions; empty content or a panic leaves no section,
+// and a section the host set itself is not touched.
+func TestToolPromptSection(t *testing.T) {
+	stream, _ := recordingStream(doneTurn(), doneTurn(), doneTurn())
+	var failures []string
+	sess := registrySession(t, SessionOptions{StreamFn: stream, OnPrepareLoadoutError: func(tool string, err error) {
+		failures = append(failures, tool+": "+err.Error())
+	}})
+	content := "listed"
+	var loadouts []ToolLoadout
+	guide := def("guide", ToolExposureModelOnly)
+	guide.PromptSection = func(l ToolLoadout) string {
+		loadouts = append(loadouts, l)
+		if content == "boom" {
+			panic("no section")
+		}
+		return content
+	}
+	sess.RegisterTools(guide)
+	sess.SetActiveTools([]string{"read"})
+	sess.RegisterPendingNamespace(ToolNamespace{Name: "lab"})
+	sess.SetPromptSection("own", "mine")
+	var seen []string
+	sess.AddBeforeRun(func(context.Context) {
+		s, ok := sess.PromptSection("guide")
+		seen = append(seen, fmt.Sprintf("%s/%v", s, ok))
+	})
+	for _, content = range []string{"listed", "boom", ""} {
+		if _, err := sess.Run(context.Background(), "go"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(seen, []string{"listed/true", "/false", "/false"}) {
+		t.Fatalf("sections %q", seen)
+	}
+	if !slices.Equal(failures, []string{"guide: promptSection panicked: no section"}) {
+		t.Fatalf("failures %q", failures)
+	}
+	if s, ok := sess.PromptSection("own"); !ok || s != "mine" {
+		t.Fatalf("own section %q %v", s, ok)
+	}
+	if l := loadouts[0]; !slices.Equal(agentToolNameList(l.Declared), []string{"read"}) || len(l.Pending) != 1 || l.Pending[0].Name != "lab" {
+		t.Fatalf("loadout %v, pending %v", agentToolNameList(l.Declared), l.Pending)
+	}
+}
+
+// pi "answers the model's direct call of a tool it does not have with an active
+// tool's directCallError".
+func TestDirectCallError(t *testing.T) {
+	var sess *Session
+	var failures []string
+	guide := ToolDefinition{Exposure: ToolExposureModelOnly, Tool: testTool("guide", func(ctx context.Context, id string, _ map[string]any, _ agent.ToolUpdateFunc) (agent.AgentToolResult, error) {
+		return sess.ExecuteTool(ctx, id, "ghost", map[string]any{}, nil).Result, nil
+	})}
+	guide.DirectCallError = func(name string, l ToolLoadout) string {
+		switch {
+		case name == "boom":
+			panic("guide failed")
+		case name == "ghost":
+			return "ghost is elsewhere"
+		case slices.Contains(agentToolNameList(l.Callable), name):
+			return "Call " + name + " through run_tools"
+		}
+		return ""
+	}
+	call := func(name string) string {
+		sess = registrySession(t, SessionOptions{
+			StreamFn: toolCallStream(ai.ToolCall{ID: "t1", Name: name, Arguments: map[string]any{}}),
+			OnPrepareLoadoutError: func(tool string, err error) {
+				// Reported without the registry lock.
+				sess.ActiveToolNames()
+				failures = append(failures, tool+": "+err.Error())
+			},
+		})
+		sess.RegisterTools(guide, def("helper", ToolExposureCodemode))
+		if _, err := sess.Run(context.Background(), "go"); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range sess.History() {
+			switch r := m.(type) {
+			case ai.ToolResultMessage:
+				return textOf(r.Content)
+			case *ai.ToolResultMessage:
+				return textOf(r.Content)
+			}
+		}
+		return "no result"
+	}
+	for _, c := range [][2]string{
+		{"helper", "Call helper through run_tools"},
+		{"nope", "Tool nope not found"},
+		{"boom", "Tool boom not found"},
+		{"ghost", "ghost is elsewhere"},
+		// Calls tools make keep the loop's text: the hook answers only the model.
+		{"guide", "Tool ghost not found"},
+	} {
+		if got := call(c[0]); got != c[1] {
+			t.Errorf("%s: %q, want %q", c[0], got, c[1])
+		}
+	}
+	if !slices.Equal(failures, []string{"guide: directCallError panicked: guide failed"}) {
+		t.Fatalf("failures %q", failures)
 	}
 }

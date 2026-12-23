@@ -1,7 +1,7 @@
 // Package toolsearch is pi's tool discovery (coding-agent
-// src/extensions/tool-search at v1.2.0): a BM25 ranker over tool metadata,
-// shared by searchTools() in codemode scripts and the optional tool_search
-// tool.
+// src/extensions/tool-search at v1.10.0): the optional tool_search tool, which
+// ranks as api() and searchTools() in codemode scripts do
+// (codemode.SearchCatalog).
 //
 // tool_search searches the tools that are not declared to the model (codemode
 // and deferred exposure) and loads the matches, so they are declared for the
@@ -23,9 +23,9 @@ import (
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/codemode"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
-	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/search"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/mcp"
 )
 
@@ -34,41 +34,6 @@ const ToolName = "tool_search"
 
 // DefaultLimit is how many tools a search returns by default.
 const DefaultLimit = 8
-
-// The ranking lives in internal/search, shared with the durable tool_search.
-type (
-	// Document is a tool as the ranker sees it: its name and the text built
-	// by NewDocument.
-	Document = search.Document
-	// Match is a ranked tool.
-	Match = search.Match
-	// Ranker is Okapi BM25 (pi Bm25Ranker). The zero value has k1 1.2 and b
-	// 0.75.
-	Ranker = search.Ranker
-)
-
-// Tokenize splits text into lowercase terms at camelCase boundaries and
-// non-alphanumerics and drops stop words.
-func Tokenize(text string) []string { return search.Tokenize(text) }
-
-// NewDocument is the search text of a tool: the name, the name with "_" as
-// spaces, the description, schema descriptions and property names, and the
-// namespace with its description and instructions (pi
-// createToolSearchDocument).
-func NewDocument(tool agent.AgentTool, namespace *coding.ToolNamespace) Document {
-	parts := []string{tool.Name, strings.ReplaceAll(tool.Name, "_", " "), tool.Description}
-	parts = search.SchemaText(tool.Parameters, parts)
-	if namespace != nil {
-		parts = append(parts, namespace.Name, namespace.Description, namespace.Instructions)
-	}
-	kept := parts[:0]
-	for _, part := range parts {
-		if jstext.Trim(part) != "" {
-			kept = append(kept, part)
-		}
-	}
-	return Document{Name: tool.Name, Text: strings.Join(kept, " ")}
-}
 
 // Tools is the session as tool_search uses it; *coding.Session fits.
 type Tools interface {
@@ -88,15 +53,16 @@ func isSearchable(exposure coding.ToolExposure) bool {
 	return exposure == coding.ToolExposureCodemode || exposure == coding.ToolExposureDeferred
 }
 
-// isLoadable reports whether the tool can be declared: one whose parameter
-// names providers reject (an MCP tool moved off direct) would fail every
-// request.
-func isLoadable(tool agent.AgentTool) bool {
+// parametersJSON is the tool's parameter schema; nil without one.
+func parametersJSON(tool agent.AgentTool) json.RawMessage {
 	if tool.Parameters == nil {
-		return true
+		return nil
 	}
 	schema, err := json.Marshal(tool.Parameters)
-	return err != nil || mcp.IsInputSchemaDeclarable(schema)
+	if err != nil {
+		return nil
+	}
+	return schema
 }
 
 type loadedTool struct{ name, description string }
@@ -105,15 +71,27 @@ type loadedTool struct{ name, description string }
 // activates the matches, so the next model call declares them.
 func searchAndLoad(tools Tools, query string, limit int) []loadedTool {
 	active := tools.ActiveToolNames()
-	var candidates []coding.ToolDefinition
-	var documents []Document
+	var catalog codemode.DiscoveryCatalog
 	for _, d := range tools.AllTools() {
-		if isSearchable(d.Exposure) && !slices.Contains(active, d.Tool.Name) && isLoadable(d.Tool) {
-			candidates = append(candidates, d)
-			documents = append(documents, NewDocument(d.Tool, d.Namespace))
+		if !isSearchable(d.Exposure) || slices.Contains(active, d.Tool.Name) {
+			continue
 		}
+		schema := parametersJSON(d.Tool)
+		// A tool whose parameter names providers reject (an MCP tool moved off
+		// direct) would fail every request.
+		if schema != nil && !mcp.IsInputSchemaDeclarable(schema) {
+			continue
+		}
+		entry := codemode.DiscoveryTool{Name: d.Tool.Name, Description: d.Tool.Description, InputSchema: schema}
+		if n := d.Namespace; n != nil {
+			entry.Namespace = n.Name
+			catalog.Namespaces = append(catalog.Namespaces, codemode.DiscoveryNamespace{
+				Name: n.Name, Description: n.Description, Instructions: n.Instructions, Aliases: n.Aliases,
+			})
+		}
+		catalog.Tools = append(catalog.Tools, entry)
 	}
-	matches := Ranker{NamesFirst: true}.Rank(query, documents, limit)
+	matches := codemode.SearchCatalog(catalog, query, limit, nil)
 	if len(matches) > 0 {
 		next := slices.Clone(active)
 		for _, m := range matches {
@@ -123,14 +101,7 @@ func searchAndLoad(tools Tools, query string, limit int) []loadedTool {
 	}
 	out := make([]loadedTool, 0, len(matches))
 	for _, m := range matches {
-		description := ""
-		for _, d := range candidates {
-			if d.Tool.Name == m.Name {
-				description = d.Tool.Description
-				break
-			}
-		}
-		out = append(out, loadedTool{name: m.Name, description: description})
+		out = append(out, loadedTool{name: m.Name, description: m.Description})
 	}
 	return out
 }

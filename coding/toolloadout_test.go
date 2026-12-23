@@ -259,6 +259,15 @@ func TestPendingToolsDropped(t *testing.T) {
 		t.Fatalf("deactivating kept pending: %v", got)
 	}
 
+	// pi "keeps restored tools when an extension deactivates only its own tool
+	// before they register": the loader is not of the restored loadout.
+	sess = restored(t, SessionOptions{})
+	sess.RegisterTools(def("loader", ToolExposureDirect))
+	sess.SetActiveTools([]string{"read"})
+	if got := sess.PendingToolNames(); !slices.Equal(got, []string{"late"}) {
+		t.Fatalf("deactivating another tool dropped pending: %v", got)
+	}
+
 	stream, _ := recordingStream(doneTurn())
 	sess = restored(t, SessionOptions{StreamFn: stream})
 	if _, err := sess.Run(context.Background(), "go"); err != nil {

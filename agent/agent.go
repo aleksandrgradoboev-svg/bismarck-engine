@@ -84,6 +84,8 @@ type AgentOptions struct {
 
 	BeforeToolCall BeforeToolCallFunc
 	AfterToolCall  AfterToolCallFunc
+	// MissingToolError is forwarded to AgentLoopConfig.
+	MissingToolError func(toolCall ai.ToolCall) string
 	// PrepareToolResultMessage is forwarded to AgentLoopConfig.
 	PrepareToolResultMessage func(m *ai.ToolResultMessage)
 	FinishTurn               FinishTurnFunc
@@ -145,6 +147,8 @@ type Agent struct {
 
 	BeforeToolCall BeforeToolCallFunc
 	AfterToolCall  AfterToolCallFunc
+	// MissingToolError is forwarded to AgentLoopConfig.
+	MissingToolError func(toolCall ai.ToolCall) string
 	// PrepareToolResultMessage is forwarded to AgentLoopConfig.
 	PrepareToolResultMessage func(m *ai.ToolResultMessage)
 	FinishTurn               FinishTurnFunc
@@ -215,6 +219,7 @@ func NewAgent(opts AgentOptions) *Agent {
 		OnProviderStreamEvent:     opts.OnProviderStreamEvent,
 		BeforeToolCall:            opts.BeforeToolCall,
 		AfterToolCall:             opts.AfterToolCall,
+		MissingToolError:          opts.MissingToolError,
 		PrepareToolResultMessage:  opts.PrepareToolResultMessage,
 		FinishTurn:                opts.FinishTurn,
 		PrepareRequest:            opts.PrepareRequest,
@@ -587,6 +592,7 @@ func (a *Agent) loopConfig(skipInitialSteeringPoll bool) AgentLoopConfig {
 		GetApiKey:                 a.GetApiKey,
 		BeforeToolCall:            a.BeforeToolCall,
 		AfterToolCall:             a.AfterToolCall,
+		MissingToolError:          a.MissingToolError,
 		FinishTurn:                a.FinishTurn,
 		PrepareRequest:            a.PrepareRequest,
 		PrepareNextTurn:           a.PrepareNextTurn,

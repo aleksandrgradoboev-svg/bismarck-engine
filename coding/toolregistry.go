@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/agent"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/ai"
@@ -63,19 +64,39 @@ type ToolDefinition struct {
 	// Namespace is the group the tool belongs to, for example its MCP server.
 	Namespace *ToolNamespace
 	// PrepareLoadout adjusts how the loadout is presented to the model while
-	// the tool is active; it runs whenever the active tools change. Tools that
-	// orchestrate other tools use it, for example to list the callable tools in
-	// their own description. It runs with the registry locked, so it must not
-	// call back into the Session; what it needs is in the ToolLoadout. A
-	// returned error drops its changes and goes to
+	// the tool is active; it runs whenever the active tools change, and before
+	// every prompt after the PromptSection hooks. Tools that orchestrate other
+	// tools use it, for example to say how scripts call a tool. It runs with the
+	// registry locked, so it must not call back into the Session; what it needs
+	// is in the ToolLoadout. A returned error drops its changes and goes to
 	// SessionOptions.OnPrepareLoadoutError.
 	PrepareLoadout func(ToolLoadout) (ToolLoadoutChanges, error)
+	// PromptSection is the content of the system prompt section named after the
+	// tool, empty for none. It runs before every prompt, whether the tool is
+	// active or not (Declared says), ahead of the AddBeforeRun functions; the
+	// change reaches the model with that prompt. codemode lists what scripts
+	// can call in it (pi's codemode extension does so in before_agent_start).
+	// Like PrepareLoadout it runs with the registry locked, so the two may share
+	// state and neither may call back into the Session.
+	PromptSection func(ToolLoadout) string
+	// DirectCallError is the error text of the model's call of a tool the turn
+	// does not have, instead of "Tool <name> not found", while this tool is
+	// active: where to reach a tool only other tools may call. Empty for a tool
+	// it knows nothing about; the first active tool with an answer wins. It runs
+	// at the call, with the loadout as it is then: a tool activated during the
+	// turn (by tool_search, in a sequential batch) is active there and still
+	// missing from the turn, so answer "" for a tool in Declared. It must not
+	// call back into the Session. A panic counts as no answer and goes to
+	// SessionOptions.OnPrepareLoadoutError.
+	DirectCallError func(name string, loadout ToolLoadout) string
 	// ReachesTools, for tools that reach other tools — codemode calls them,
 	// tool_search loads them — says which tools a call with args may reach:
 	// all of them, or the words of the input that may name them, where a word
 	// refers to a tool or namespace whose name it contains (pi
 	// ToolDefinition.reachesTools). Hosts that register tools late, such as MCP
-	// servers still connecting, use it to finish registering them first.
+	// servers still connecting, use it to finish registering them first. A tool
+	// that waits for pending namespaces (Session.PendingNamespaces) itself, as
+	// codemode does, returns no words.
 	ReachesTools func(args map[string]any) (all bool, words []string)
 }
 
@@ -99,8 +120,73 @@ type ToolNamespace struct {
 	Instructions string
 }
 
-// ToolLoadout is the session's tools as a PrepareLoadout hook sees them (pi
-// ToolLoadout).
+// PendingNamespace is a namespace whose tools are still coming, such as the
+// tools of an MCP server that is still connecting (pi PendingNamespace; see
+// Session.RegisterPendingNamespace).
+type PendingNamespace struct {
+	namespace ToolNamespace
+	done      chan struct{}
+	err       error
+}
+
+// Namespace is the namespace as it was declared.
+func (p *PendingNamespace) Namespace() ToolNamespace { return p.namespace }
+
+// Done is closed when the namespace stops being pending.
+func (p *PendingNamespace) Done() <-chan struct{} { return p.done }
+
+// Err is why the namespace's tools will not come, once Done is closed; nil
+// when they were registered, and before that.
+func (p *PendingNamespace) Err() error {
+	select {
+	case <-p.done:
+		return p.err
+	default:
+		return nil
+	}
+}
+
+// RegisterPendingNamespace declares a namespace whose tools are still coming,
+// for example the tools of an MCP server on its first connect, until settle is
+// called: with nil once the tools are registered, or with why they will not
+// come. The tools must be named <namespace.Name>__<tool>. The codemode section
+// lists the namespace as connecting while none of its tools are there, and a
+// codemode script may call its tools before they are registered: the call waits
+// for them, a minute at most. Declaring a name again replaces the earlier
+// declaration, whose waiters still see its own end. Only the first call of
+// settle counts.
+func (s *Session) RegisterPendingNamespace(namespace ToolNamespace) (settle func(err error)) {
+	entry := &PendingNamespace{namespace: namespace, done: make(chan struct{})}
+	s.toolsMu.Lock()
+	defer s.toolsMu.Unlock()
+	r := s.tools
+	if i := slices.IndexFunc(r.namespaces, func(p *PendingNamespace) bool { return p.namespace.Name == namespace.Name }); i >= 0 {
+		r.namespaces[i] = entry
+	} else {
+		r.namespaces = append(r.namespaces, entry)
+	}
+	var once sync.Once
+	return func(err error) {
+		once.Do(func() {
+			s.toolsMu.Lock()
+			r.namespaces = slices.DeleteFunc(r.namespaces, func(p *PendingNamespace) bool { return p == entry })
+			entry.err = err
+			s.toolsMu.Unlock()
+			close(entry.done)
+		})
+	}
+}
+
+// PendingNamespaces are the namespaces declared with RegisterPendingNamespace
+// that are still pending.
+func (s *Session) PendingNamespaces() []*PendingNamespace {
+	s.toolsMu.RLock()
+	defer s.toolsMu.RUnlock()
+	return slices.Clone(s.tools.namespaces)
+}
+
+// ToolLoadout is the session's tools as the PrepareLoadout, PromptSection and
+// DirectCallError hooks see them (pi ToolLoadout).
 type ToolLoadout struct {
 	// Declared are the active tools, in order, with their original
 	// descriptions.
@@ -114,6 +200,9 @@ type ToolLoadout struct {
 	// PromptGuidelines are a tool's normalized guidelines. Hidden declarations
 	// leave them out of the system prompt.
 	PromptGuidelines func(name string) []string
+	// Pending are the namespaces whose tools are still coming
+	// (Session.RegisterPendingNamespace).
+	Pending []ToolNamespace
 }
 
 // ToolLoadoutChanges are what a PrepareLoadout hook changes in what the model
@@ -149,6 +238,8 @@ type toolRegistry struct {
 	// They are activated when they register, and dropped when SetActiveTools
 	// deactivates a tool or the next run starts.
 	pending map[string]bool
+	// restored is the loadout pending belongs to (pi _restoredToolNames).
+	restored map[string]bool
 	// base are the built-in tools' names, or the Tools override's (pi
 	// _baseToolDefinitions); a restored loadout activates a tool the branch
 	// never mentioned only when it is not one of them.
@@ -162,6 +253,11 @@ type toolRegistry struct {
 	// hidden are the declared tools whose declarations requests leave out,
 	// from PrepareLoadout hooks (pi _hiddenDeclarations).
 	hidden map[string]bool
+	// namespaces are the namespaces whose tools are still coming, in the order
+	// they were first declared.
+	namespaces []*PendingNamespace
+	// sections are the tools whose PromptSection wrote a section.
+	sections map[string]bool
 	// onError is SessionOptions.OnPrepareLoadoutError.
 	onError func(tool string, err error)
 	// gates run before every tool executes (AddToolGate); beforeRun before
@@ -231,6 +327,7 @@ func (r *toolRegistry) loadout(names []string) []string {
 // direct, with the initial loadout.
 func newToolRegistry(resolved resolvedTools) *toolRegistry {
 	r := &toolRegistry{defs: map[string]ToolDefinition{}, isAllowed: resolved.isAllowed, allowlisted: resolved.allowlisted, pending: map[string]bool{},
+		restored: map[string]bool{}, sections: map[string]bool{},
 		base: resolved.base, usesDefaultTools: resolved.usesDefaultTools, defaultModifiers: resolved.defaultModifiers}
 	for _, d := range resolved.defs {
 		r.defs[d.Tool.Name] = d
@@ -287,8 +384,65 @@ func (s *Session) AddBeforeRun(fn func(ctx context.Context)) (remove func()) {
 	}
 }
 
-// runBeforeRun runs the AddBeforeRun functions in the order they were added.
+// updateToolSections sets the sections of the PromptSection hooks and presents
+// the loadout again, since a PrepareLoadout hook may depend on what its tool's
+// section now says.
+func (s *Session) updateToolSections() {
+	s.toolsMu.Lock()
+	defer s.toolsMu.Unlock()
+	r := s.tools
+	contents := map[string]string{}
+	var loadout *ToolLoadout
+	for _, name := range r.order {
+		hook := r.defs[name].PromptSection
+		if hook == nil {
+			continue
+		}
+		if loadout == nil {
+			l := s.loadoutLocked()
+			loadout = &l
+		}
+		contents[name] = r.runPromptSection(name, hook, *loadout)
+	}
+	if len(contents) == 0 && len(r.sections) == 0 {
+		return
+	}
+	for name := range r.sections {
+		if contents[name] == "" {
+			s.setPromptSectionLocked(name, "")
+			delete(r.sections, name)
+		}
+	}
+	for _, name := range r.order {
+		if content := contents[name]; content != "" {
+			s.setPromptSectionLocked(name, content)
+			r.sections[name] = true
+		}
+	}
+	s.applyLocked(r.active)
+}
+
+// runPromptSection calls a hook; a panic counts as no section.
+func (r *toolRegistry) runPromptSection(name string, hook func(ToolLoadout) string, loadout ToolLoadout) (content string) {
+	defer func() {
+		if p := recover(); p != nil {
+			content = ""
+			r.report(name, fmt.Errorf("promptSection panicked: %v", p))
+		}
+	}()
+	return hook(loadout)
+}
+
+func (r *toolRegistry) report(tool string, err error) {
+	if r.onError != nil {
+		r.onError(tool, err)
+	}
+}
+
+// runBeforeRun updates the tools' prompt sections, then runs the AddBeforeRun
+// functions in the order they were added.
 func (s *Session) runBeforeRun(ctx context.Context) {
+	s.updateToolSections()
 	s.toolsMu.RLock()
 	ids := slices.Sorted(maps.Keys(s.tools.beforeRun))
 	fns := make([]func(context.Context), len(ids))
@@ -345,6 +499,79 @@ func (r *toolRegistry) callable(active []string) []agent.AgentTool {
 	return out
 }
 
+// loadoutLocked is the session's tools as the hooks see them, the active ones
+// declared (pi _toolLoadout). The caller holds toolsMu.
+func (s *Session) loadoutLocked() ToolLoadout {
+	declared := make([]agent.AgentTool, 0, len(s.tools.active))
+	for _, name := range s.tools.active {
+		declared = append(declared, s.tools.defs[name].Tool)
+	}
+	return s.tools.toolLoadout(declared)
+}
+
+func (r *toolRegistry) toolLoadout(declared []agent.AgentTool) ToolLoadout {
+	registered := make([]agent.AgentTool, 0, len(r.order))
+	for _, name := range r.order {
+		registered = append(registered, r.defs[name].Tool)
+	}
+	var pending []ToolNamespace
+	for _, p := range r.namespaces {
+		pending = append(pending, p.namespace)
+	}
+	return ToolLoadout{
+		Declared:   slices.Clone(declared),
+		Callable:   r.callable(r.active),
+		Registered: registered,
+		Exposure:   r.exposureOf,
+		Namespace: func(name string) *ToolNamespace {
+			return r.defs[name].Namespace
+		},
+		PromptGuidelines: func(name string) []string {
+			return normalizePromptGuidelines(r.defs[name].Tool.PromptGuidelines)
+		},
+		Pending: pending,
+	}
+}
+
+// directCallError is the error text of the model's call of name, a tool the
+// turn does not have: the first answer of the active tools' DirectCallError
+// hooks; empty means the loop's own text (pi _directCallError).
+func (s *Session) directCallError(name string) string {
+	var failures []func()
+	defer func() {
+		for _, report := range failures {
+			report()
+		}
+	}()
+	s.toolsMu.RLock()
+	defer s.toolsMu.RUnlock()
+	r := s.tools
+	var loadout *ToolLoadout
+	for _, active := range r.active {
+		hook := r.defs[active].DirectCallError
+		if hook == nil {
+			continue
+		}
+		if loadout == nil {
+			l := s.loadoutLocked()
+			loadout = &l
+		}
+		answer := func() (text string) {
+			defer func() {
+				if p := recover(); p != nil {
+					text = ""
+					failures = append(failures, func() { r.report(active, fmt.Errorf("directCallError panicked: %v", p)) })
+				}
+			}()
+			return hook(name, *loadout)
+		}()
+		if answer != "" {
+			return answer
+		}
+	}
+	return ""
+}
+
 // prepare runs the PrepareLoadout hooks of the active tools, in loadout order,
 // and returns the declared tools — the active ones with the descriptions the
 // hooks set — and the hidden declarations (the hook half of pi
@@ -360,29 +587,12 @@ func (r *toolRegistry) prepare(tools []agent.AgentTool) ([]agent.AgentTool, map[
 	if len(hooks) == 0 {
 		return tools, hidden
 	}
-	registered := make([]agent.AgentTool, 0, len(r.order))
-	for _, name := range r.order {
-		registered = append(registered, r.defs[name].Tool)
-	}
-	loadout := ToolLoadout{
-		Declared:   slices.Clone(tools),
-		Callable:   r.callable(r.active),
-		Registered: registered,
-		Exposure:   r.exposureOf,
-		Namespace: func(name string) *ToolNamespace {
-			return r.defs[name].Namespace
-		},
-		PromptGuidelines: func(name string) []string {
-			return normalizePromptGuidelines(r.defs[name].Tool.PromptGuidelines)
-		},
-	}
+	loadout := r.toolLoadout(tools)
 	descriptions := map[string]string{}
 	for _, name := range hooks {
 		changes, err := runPrepareLoadout(r.defs[name].PrepareLoadout, loadout)
 		if err != nil {
-			if r.onError != nil {
-				r.onError(name, err)
-			}
+			r.report(name, err)
 			continue
 		}
 		maps.Copy(descriptions, changes.Descriptions)
@@ -554,15 +764,17 @@ func (s *Session) refreshLocked(previouslyActivated map[string]bool) {
 // SetActiveTools sets the tools declared to the model, in order (pi
 // setActiveToolsByName). Unknown and hidden names are ignored. The system
 // prompt follows the new set; both reach the model on the next turn. A loadout
-// that deactivates a tool replaces a restored one, whose pending tools are
-// dropped; one that only adds tools keeps them.
+// that deactivates a tool of a restored one replaces it, and its pending tools
+// are dropped; one that only adds tools keeps them, and so does one that only
+// deactivates tools outside the restored loadout, such as an extension's own
+// that the restore activated as newly registered.
 func (s *Session) SetActiveTools(names []string) {
 	s.toolsMu.Lock()
 	defer s.toolsMu.Unlock()
 	previous := s.tools.active
 	s.applyLocked(names)
 	for _, name := range previous {
-		if !slices.Contains(s.tools.active, name) {
+		if s.tools.restored[name] && !slices.Contains(s.tools.active, name) {
 			clear(s.tools.pending)
 			return
 		}
@@ -618,6 +830,7 @@ func (s *Session) restoreToolsFromBranch(branch []*SessionEntry, modifiers []str
 	defer s.toolsMu.Unlock()
 	r := s.tools
 	clear(r.pending)
+	clear(r.restored)
 	// No recorded loadout: keep the current tools.
 	if len(systemMessages) == 0 {
 		return
@@ -625,6 +838,9 @@ func (s *Session) restoreToolsFromBranch(branch []*SessionEntry, modifiers []str
 	var names []string
 	for _, tool := range ai.GetCurrentTools(systemMessages) {
 		names = append(names, tool.Name)
+	}
+	for _, name := range ApplyToolModifiers(names, modifiers) {
+		r.restored[name] = true
 	}
 	for _, name := range r.order {
 		if !mentioned[name] && !r.base[name] && r.isActivatedOnRegistration(name) {
@@ -746,6 +962,22 @@ func (s *Session) AllTools() []ToolDefinition {
 func (s *Session) SetPromptSection(name, content string) {
 	s.toolsMu.Lock()
 	defer s.toolsMu.Unlock()
+	s.setPromptSectionLocked(name, content)
+}
+
+// PromptSection is the custom system prompt section name as it is now; ok is
+// false without one.
+func (s *Session) PromptSection(name string) (content string, ok bool) {
+	s.toolsMu.RLock()
+	defer s.toolsMu.RUnlock()
+	value, ok := s.systemPromptOptions.Sections.Get(name)
+	if !ok || value == nil {
+		return "", false
+	}
+	return *value, true
+}
+
+func (s *Session) setPromptSectionLocked(name, content string) {
 	// A fresh copy: a snapshot taken by promptOptions may share the old one.
 	sections := slices.Clone(s.systemPromptOptions.Sections)
 	if content != "" {

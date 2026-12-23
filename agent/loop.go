@@ -774,7 +774,14 @@ func prepareToolCall(ctx context.Context, current *AgentContext, msg *ai.Assista
 	}
 	tool, ok := findTool(tools, tc.Name)
 	if !ok {
-		return prepareResult{immediate: &immediateOutcome{result: errorToolResult("Tool " + tc.Name + " not found"), isError: true}}
+		message := ""
+		if hooks.MissingToolError != nil {
+			message = hooks.MissingToolError(tc)
+		}
+		if message == "" {
+			message = "Tool " + tc.Name + " not found"
+		}
+		return prepareResult{immediate: &immediateOutcome{result: errorToolResult(message), isError: true}}
 	}
 
 	// pi wraps prepareArguments/validate/beforeToolCall in try/catch; a throw
@@ -833,11 +840,13 @@ func prepareToolCall(ctx context.Context, current *AgentContext, msg *ai.Assista
 }
 
 // ToolCallHooks are the BeforeToolCall and AfterToolCall hooks of
-// AgentLoopConfig (pi's Pick<AgentLoopConfig, "beforeToolCall" |
-// "afterToolCall">, upstream 8562bcf66).
+// AgentLoopConfig and its MissingToolError (pi's Pick<AgentLoopConfig,
+// "beforeToolCall" | "afterToolCall" | "missingToolError">, upstream 8562bcf66
+// and c97567e53).
 type ToolCallHooks struct {
-	BeforeToolCall BeforeToolCallFunc
-	AfterToolCall  AfterToolCallFunc
+	BeforeToolCall   BeforeToolCallFunc
+	AfterToolCall    AfterToolCallFunc
+	MissingToolError func(toolCall ai.ToolCall) string
 	// ParentToolCallID is handed to the hooks of a call another tool made (pi's
 	// parentToolCallId on tool_call and tool_result); the loop leaves it empty.
 	ParentToolCallID string
@@ -859,7 +868,7 @@ func (c AgentLoopConfig) prepareToolResultMessage(m *ai.ToolResultMessage) {
 }
 
 func (c AgentLoopConfig) toolCallHooks() ToolCallHooks {
-	return ToolCallHooks{BeforeToolCall: c.BeforeToolCall, AfterToolCall: c.AfterToolCall}
+	return ToolCallHooks{BeforeToolCall: c.BeforeToolCall, AfterToolCall: c.AfterToolCall, MissingToolError: c.MissingToolError}
 }
 
 // toolUpdateSink receives a running tool's partial results. An error it

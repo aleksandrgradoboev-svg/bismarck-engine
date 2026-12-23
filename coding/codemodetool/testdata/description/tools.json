@@ -33,17 +33,18 @@
     "mcp__docs__long": "codemode",
     "codemode": "model-only"
   },
-  "descriptionCases": [
-    {"name": "all", "tools": ["read_notes", "mcp__github__a", "mcp__github__b", "mcp__github__c", "mcp__docs__search", "mcp__docs__long"]},
-    {"name": "budget170", "tools": ["read_notes", "mcp__github__a", "mcp__github__b", "mcp__github__c", "mcp__docs__search", "mcp__docs__long"], "budget": 170},
-    {"name": "deferredGithub", "tools": ["read_notes", "mcp__github__a", "mcp__github__b", "mcp__github__c", "mcp__docs__search", "mcp__docs__long"], "deferred": ["mcp__github__a", "mcp__github__b", "mcp__github__c"]},
-    {"name": "budget0", "tools": ["read_notes", "mcp__github__a", "mcp__github__b", "mcp__github__c", "mcp__docs__search", "mcp__docs__long"], "budget": 0},
-    {"name": "guidelinesAndOutputs", "tools": ["shell", "my-tool", "mcp__docs__search", "codemode"], "guidelines": true},
-    {"name": "empty", "tools": []}
-  ],
+  "callCases": ["read_notes", "mcp__docs__search", "absent", "codemode", "my-tool"],
+  "pending": {
+    "lab": {"name": "mcp__lab", "description": "Lab tools"},
+    "docs": {"name": "mcp__docs", "description": "Ignored: the listed tools bring the namespace"}
+  },
   "loadoutCases": [
-    {"name": "on", "mode": "on", "declared": ["codemode", "read_notes", "shell", "my-tool"], "callable": ["read_notes", "shell", "my-tool", "mcp__github__a", "mcp__docs__search", "mcp__docs__long"]},
-    {"name": "only", "mode": "only", "declared": ["codemode", "read_notes", "shell", "my-tool"], "callable": ["read_notes", "shell", "my-tool", "mcp__github__a", "mcp__docs__search", "mcp__docs__long"]},
-    {"name": "onSmallBudget", "mode": "on", "budget": 60, "declared": ["codemode", "read_notes"], "callable": ["read_notes", "mcp__docs__search", "mcp__docs__long"]}
+    {"name": "on", "mode": "on", "declared": ["codemode", "read_notes", "shell", "my-tool"]},
+    {"name": "onBudget", "mode": "on", "budget": 100, "declared": ["codemode", "read_notes"]},
+    {"name": "onLargeBudget", "mode": "on", "budget": 5000, "declared": ["codemode", "mcp__github__a"]},
+    {"name": "onPending", "mode": "on", "declared": ["codemode"], "pending": ["lab", "docs"]},
+    {"name": "only", "mode": "only", "declared": ["codemode", "read_notes", "shell", "my-tool"]},
+    {"name": "onlyListed", "mode": "only", "budget": 60, "declared": ["codemode", "read_notes", "shell"], "listed": ["shell"]},
+    {"name": "onlyNoneListed", "mode": "only", "declared": ["codemode", "shell"], "listed": []}
   ]
 }

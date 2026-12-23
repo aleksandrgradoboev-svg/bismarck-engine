@@ -378,6 +378,11 @@ type AgentLoopConfig struct {
 
 	BeforeToolCall BeforeToolCallFunc
 	AfterToolCall  AfterToolCallFunc
+	// MissingToolError is the error text of a call naming a tool the turn does
+	// not have; nil, or an empty answer, means "Tool <name> not found". It lets
+	// the app say where such a tool is, as for a tool only other tools may
+	// call. The hooks do not run for the call.
+	MissingToolError func(toolCall ai.ToolCall) string
 	// FinishTurn is called after the assistant message and all tool-result
 	// messages have been emitted, immediately before turn_end. TurnEnd ends the
 	// run without polling the queues or preparing another request. On a normal

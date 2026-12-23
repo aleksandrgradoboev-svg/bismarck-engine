@@ -2,6 +2,7 @@ package codemodetool
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -21,31 +22,29 @@ type fixture struct {
 		Parameters   json.RawMessage `json:"parameters"`
 		OutputSchema json.RawMessage `json:"outputSchema"`
 	} `json:"tools"`
-	Namespaces       map[string]coding.ToolNamespace `json:"namespaces"`
-	Guidelines       map[string][]string             `json:"guidelines"`
-	Exposures        map[string]coding.ToolExposure  `json:"exposures"`
-	DescriptionCases []struct {
-		Name       string   `json:"name"`
-		Tools      []string `json:"tools"`
-		Deferred   []string `json:"deferred"`
-		Guidelines bool     `json:"guidelines"`
-		Budget     *int     `json:"budget"`
-	} `json:"descriptionCases"`
+	Namespaces   map[string]coding.ToolNamespace `json:"namespaces"`
+	Guidelines   map[string][]string             `json:"guidelines"`
+	Exposures    map[string]coding.ToolExposure  `json:"exposures"`
+	CallCases    []string                        `json:"callCases"`
+	Pending      map[string]coding.ToolNamespace `json:"pending"`
 	LoadoutCases []struct {
 		Name     string   `json:"name"`
 		Mode     Mode     `json:"mode"`
-		Budget   *int     `json:"budget"`
+		Budget   int      `json:"budget"`
 		Declared []string `json:"declared"`
-		Callable []string `json:"callable"`
+		Listed   []string `json:"listed"`
+		Pending  []string `json:"pending"`
 	} `json:"loadoutCases"`
 }
 
-// oracle is testdata/description/pi-v1.2.0.json, written by capture.mjs.
+// oracle is testdata/description/pi-bd6ea5c9.json, written by capture.mjs.
 type oracle struct {
-	Descriptions map[string]string `json:"descriptions"`
-	Loadouts     map[string]struct {
-		Descriptions       map[string]string `json:"descriptions"`
-		HiddenDeclarations []string          `json:"hiddenDeclarations"`
+	Description string `json:"description"`
+	Loadouts    map[string]struct {
+		Section            *string            `json:"section"`
+		Descriptions       map[string]string  `json:"descriptions"`
+		HiddenDeclarations []string           `json:"hiddenDeclarations"`
+		DirectCallErrors   map[string]*string `json:"directCallErrors"`
 	} `json:"loadouts"`
 }
 
@@ -53,7 +52,7 @@ func load(t *testing.T) (fixture, oracle, map[string]agent.AgentTool) {
 	t.Helper()
 	var f fixture
 	var o oracle
-	for path, v := range map[string]any{"testdata/description/tools.json": &f, "testdata/description/pi-v1.2.0.json": &o} {
+	for path, v := range map[string]any{"testdata/description/tools.json": &f, "testdata/description/pi-bd6ea5c9.json": &o} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -64,7 +63,7 @@ func load(t *testing.T) (fixture, oracle, map[string]agent.AgentTool) {
 	}
 	tools := map[string]agent.AgentTool{}
 	for _, raw := range f.Tools {
-		tool := agent.AgentTool{Name: raw.Name, Description: raw.Description}
+		tool := agent.AgentTool{Name: raw.Name, Description: raw.Description, PromptGuidelines: f.Guidelines[raw.Name]}
 		for _, s := range []struct {
 			raw json.RawMessage
 			dst **ai.Schema
@@ -91,133 +90,86 @@ func pick(tools map[string]agent.AgentTool, names []string) []agent.AgentTool {
 	return out
 }
 
-func namespaces(f fixture) map[string]*coding.ToolNamespace {
-	out := map[string]*coding.ToolNamespace{}
-	for name, ns := range f.Namespaces {
-		out[name] = &ns
-	}
-	return out
-}
-
-func guidelines(f fixture) map[string][]string {
-	out := map[string][]string{}
-	for name, list := range f.Guidelines {
-		var normalized []string
-		for _, g := range list {
-			if g = strings.TrimSpace(g); g != "" && !slices.Contains(normalized, g) {
-				normalized = append(normalized, g)
-			}
-		}
-		out[name] = normalized
-	}
-	return out
-}
-
-// TestDescriptionMatchesPi compares Description with pi's
-// createCodemodeDescription on the same tools, byte for byte. The cases cover
-// pi's "codemode description catalog" tests — no budget, the round-robin
-// budget, deferred tools, namespace instructions, a zero budget — plus
-// guidelines, output types and identifiers.
-func TestDescriptionMatchesPi(t *testing.T) {
+// TestPresentationMatchesPi compares, byte for byte, what the model sees with
+// what pi gives for the same tools: the tool's description, the codemode
+// section in both modes and with several budgets and pending namespaces, the
+// rewritten descriptions of declared tools, the hidden declarations, and the
+// errors of direct calls.
+func TestPresentationMatchesPi(t *testing.T) {
 	f, o, tools := load(t)
-	for _, c := range f.DescriptionCases {
-		opts := DescriptionOptions{Namespaces: namespaces(f), InlineBudget: c.Budget}
-		if c.Deferred != nil {
-			opts.Deferred = map[string]bool{}
-			for _, n := range c.Deferred {
-				opts.Deferred[n] = true
-			}
-		}
-		if c.Guidelines {
-			opts.Guidelines = guidelines(f)
-		}
-		want, ok := o.Descriptions[c.Name]
-		if !ok {
-			t.Fatalf("%s: no oracle", c.Name)
-		}
-		if got := Description(pick(tools, c.Tools), opts); got != want {
-			t.Errorf("%s:\n--- got\n%s\n--- want\n%s", c.Name, got, want)
-		}
+	if got := Description("codemode.md"); got != o.Description {
+		t.Errorf("description:\n%s\nwant:\n%s", got, o.Description)
 	}
-}
-
-// TestPrepareLoadoutMatchesPi compares PrepareLoadout with pi's
-// prepareCodemodeLoadout in both modes: the rewritten descriptions of declared
-// callable tools, the codemode description, and the hidden declarations.
-func TestPrepareLoadoutMatchesPi(t *testing.T) {
-	f, o, tools := load(t)
-	ns := namespaces(f)
-	gl := guidelines(f)
-	registered := make([]agent.AgentTool, 0, len(tools))
+	exposure := func(name string) coding.ToolExposure {
+		if e, ok := f.Exposures[name]; ok {
+			return e
+		}
+		return coding.ToolExposureDirect
+	}
+	var registered []agent.AgentTool
 	for _, raw := range f.Tools {
 		registered = append(registered, tools[raw.Name])
 	}
 	for _, c := range f.LoadoutCases {
 		loadout := coding.ToolLoadout{
 			Declared:   pick(tools, c.Declared),
-			Callable:   pick(tools, c.Callable),
 			Registered: registered,
-			Exposure: func(name string) coding.ToolExposure {
-				if e, ok := f.Exposures[name]; ok {
-					return e
+			Exposure:   exposure,
+			Namespace: func(name string) *coding.ToolNamespace {
+				if ns, ok := f.Namespaces[name]; ok {
+					return &ns
 				}
-				return coding.ToolExposureDirect
+				return nil
 			},
-			Namespace:        func(name string) *coding.ToolNamespace { return ns[name] },
-			PromptGuidelines: func(name string) []string { return gl[name] },
 		}
-		opts := LoadoutOptions{Mode: func() Mode { return c.Mode }}
-		if c.Budget != nil {
-			budget := *c.Budget
-			opts.InlineBudget = func() *int { return &budget }
-		}
-		got := PrepareLoadout(loadout, opts)
-		want := o.Loadouts[c.Name]
-		for name, text := range want.Descriptions {
-			if got.Descriptions[name] != text {
-				t.Errorf("%s: description of %s:\n--- got\n%s\n--- want\n%s", c.Name, name, got.Descriptions[name], text)
+		for _, tool := range registered {
+			switch exposure(tool.Name) {
+			case coding.ToolExposureCodemode, coding.ToolExposureDeferred:
+				loadout.Callable = append(loadout.Callable, tool)
+			case coding.ToolExposureDirect:
+				if slices.Contains(c.Declared, tool.Name) {
+					loadout.Callable = append(loadout.Callable, tool)
+				}
 			}
 		}
-		if len(got.Descriptions) != len(want.Descriptions) {
-			t.Errorf("%s: descriptions for %d tools, want %d", c.Name, len(got.Descriptions), len(want.Descriptions))
+		for _, name := range c.Pending {
+			loadout.Pending = append(loadout.Pending, f.Pending[name])
 		}
-		if !slices.Equal(got.HiddenDeclarations, want.HiddenDeclarations) && len(got.HiddenDeclarations)+len(want.HiddenDeclarations) > 0 {
-			t.Errorf("%s: hidden %v, want %v", c.Name, got.HiddenDeclarations, want.HiddenDeclarations)
+		var listed map[string]bool
+		if c.Listed != nil {
+			listed = map[string]bool{}
+			for _, name := range c.Listed {
+				listed[name] = true
+			}
+		}
+		want, ok := o.Loadouts[c.Name]
+		if !ok || want.Section == nil {
+			t.Fatalf("%s: no oracle", c.Name)
+		}
+		if got := Section(loadout, c.Mode, c.Budget); got != *want.Section {
+			t.Errorf("%s: section:\n--- got\n%s\n--- want\n%s", c.Name, got, *want.Section)
+		}
+		changes := PrepareLoadout(loadout, c.Mode, listed)
+		if len(changes.Descriptions) != len(want.Descriptions) || !maps.Equal(changes.Descriptions, want.Descriptions) && len(want.Descriptions) > 0 {
+			t.Errorf("%s: descriptions %q, want %q", c.Name, changes.Descriptions, want.Descriptions)
+		}
+		if !slices.Equal(changes.HiddenDeclarations, want.HiddenDeclarations) {
+			t.Errorf("%s: hidden %v, want %v", c.Name, changes.HiddenDeclarations, want.HiddenDeclarations)
+		}
+		for _, name := range f.CallCases {
+			wanted := ""
+			if e := want.DirectCallErrors[name]; e != nil {
+				wanted = *e
+			}
+			if got := DirectCallError(name, loadout); got != wanted {
+				t.Errorf("%s: direct call of %s: %q, want %q", c.Name, name, got, wanted)
+			}
 		}
 	}
 }
 
-// TestLoadoutInSession: the codemode tool's hook runs in a session — in only
-// mode the active direct tools leave requests and the prompt's tool list, and
-// codemode's declared description lists them.
-func TestLoadoutInSession(t *testing.T) {
-	sess := coding.NewSession(coding.SessionOptions{
-		Model: &ai.Model{ID: "m", Api: "faux", Provider: "faux", ContextWindow: 100000, MaxTokens: 8192},
-		Cwd:   t.TempDir(), NoContextFiles: true, NoSkills: true,
-	})
-	inactive := false
-	codemodeTool := agent.AgentTool{Name: ToolName, Description: Description(nil, DescriptionOptions{})}
-	sess.RegisterTools(coding.ToolDefinition{
-		Tool: codemodeTool, Exposure: coding.ToolExposureModelOnly, DefaultActive: &inactive, PromptSnippet: Snippet,
-		PrepareLoadout: func(l coding.ToolLoadout) (coding.ToolLoadoutChanges, error) {
-			return PrepareLoadout(l, LoadoutOptions{Mode: func() Mode { return ModeOnly }}), nil
-		},
-	})
-	sess.SetActiveTools([]string{ToolName, "read", "bash"})
-	var description string
-	for _, tool := range sess.Agent.State().Tools {
-		if tool.Name == ToolName {
-			description = tool.Description
-		}
-	}
-	if !strings.Contains(description, "### `read`") || !strings.Contains(description, "### `bash`") {
-		t.Fatalf("codemode description does not list read and bash:\n%s", description)
-	}
-	prompt, err := sess.SystemPrompt()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(prompt, "- read:") || !strings.Contains(prompt, "- codemode: "+Snippet) {
-		t.Fatalf("prompt:\n%s", prompt)
+func TestDescriptionWithoutDocs(t *testing.T) {
+	if strings.Contains(Description(""), "does not work as described") {
+		t.Fatal(Description(""))
 	}
 }
