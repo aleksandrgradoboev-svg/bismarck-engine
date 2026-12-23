@@ -578,15 +578,23 @@ func TestTruncatesAndSpills(t *testing.T) {
 
 func TestOutputAtItemLimitIsLinear(t *testing.T) {
 	h := setup(t, coding.SessionOptions{})
-	started := time.Now()
-	result := h.run(`for (let i = 0; i < 100000; i++) text("");`)
-	elapsed := time.Since(started)
-	os.Remove(details(t, result).FullOutputPath)
-	if result.IsError || !strings.Contains(resultText(t, result), "==> text 100000/100000 <==") {
-		t.Fatal("output")
+	run := func(items int) time.Duration {
+		t.Helper()
+		started := time.Now()
+		result := h.run(fmt.Sprintf(`for (let i = 0; i < %d; i++) text("");`, items))
+		elapsed := time.Since(started)
+		os.Remove(details(t, result).FullOutputPath)
+		if result.IsError || !strings.Contains(resultText(t, result), fmt.Sprintf("==> text %d/%d <==", items, items)) {
+			t.Fatal("output")
+		}
+		return elapsed
 	}
-	if elapsed > 5*time.Second {
-		t.Fatalf("took %v", elapsed)
+	// The growth, not the time, which depends on the machine: linear work
+	// takes 8 times as long, quadratic work 64 times.
+	eighth, whole := run(12_500), run(100_000)
+	t.Logf("12,500 items: %v, 100,000 items: %v", eighth, whole)
+	if whole > 12*eighth {
+		t.Fatalf("12,500 items took %v, 100,000 items %v", eighth, whole)
 	}
 }
 

@@ -249,15 +249,33 @@ func TestBashTimeoutReportsTheShellExit(t *testing.T) {
 // Beyond pi: an abort or a timeout ends the call although a background process
 // outside the reach of the kill keeps writing.
 func TestBashEndsWhenAWriterSurvivesTheKill(t *testing.T) {
-	command := "(for i in $(seq 200); do echo tick; sleep 0.05; done) & exit 0"
+	// The writer ends when the test tells it to, and the test waits for that:
+	// while any Git Bash process lives, all others share its /tmp, here a
+	// directory that is removed after the tests.
+	writer := `trap "" PIPE; ` + "i=0; while [ ! -e stop ] && [ $i -lt 400 ]; do echo tick; i=$((i+1)); sleep 0.05; done; echo > stopped"
+	command := "(" + writer + ") & exit 0"
 	if runtime.GOOS != "windows" {
-		command = "setsid sh -c 'for i in $(seq 200); do echo tick; sleep 0.05; done' & exit 0"
+		command = "setsid sh -c '" + writer + "' & exit 0"
 	}
 	if _, err := getShellConfig(); err != nil {
 		t.Skip("no bash: ", err)
 	}
+	dir := t.TempDir()
+	defer func() {
+		if err := os.WriteFile(filepath.Join(dir, "stop"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(dir, "stopped")); err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the writer did not stop")
+			}
+		}
+	}()
 	startedAt := time.Now()
-	_, err := run(t, bashTool(t.TempDir(), nil), map[string]any{"command": command, "timeout": 1})
+	_, err := run(t, bashTool(dir, nil), map[string]any{"command": command, "timeout": 1})
 	if err == nil || !strings.Contains(err.Error(), "The shell exited with code 0") {
 		t.Errorf("err = %v", err)
 	}
