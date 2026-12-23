@@ -21,6 +21,9 @@ type vmStartData struct {
 	code    string
 	tools   []vmTool
 	globals []vmGlobal
+	// pendingNamespaces are the namespaces whose tools may arrive while the
+	// script runs: their undeclared members call by name.
+	pendingNamespaces []string
 	// memoryLimit caps the QuickJS heap; 0 means none.
 	memoryLimit uint32
 	// store is the snapshot for load(): key to JSON text.
@@ -307,7 +310,11 @@ func (r *vmRun) start(data vmStartData) error {
 			a.Free()
 		}
 	}()
-	for _, text := range []string{mustJSON(data.tools), mustJSON(data.globals), mustJSON(data.store)} {
+	pending := data.pendingNamespaces
+	if pending == nil {
+		pending = []string{}
+	}
+	for _, text := range []string{mustJSON(data.tools), mustJSON(data.globals), mustJSON(data.store), mustJSON(pending)} {
 		v, err := vm.NewString(text)
 		if err != nil {
 			return err
@@ -341,7 +348,7 @@ func (r *vmRun) start(data vmStartData) error {
 
 	// The prefix shares the first line with the script, so reported line
 	// numbers match the script as written.
-	fn, err := vm.Eval("(async (tools, console) => {"+data.code+"\n})", "codemode.js")
+	fn, err := vm.Eval("(async () => {"+data.code+"\n})", "codemode.js")
 	if err != nil {
 		var exc *quickjs.Exception
 		if errors.As(err, &exc) {

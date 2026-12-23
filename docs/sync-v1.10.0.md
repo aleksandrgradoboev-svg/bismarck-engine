@@ -308,3 +308,33 @@ Both captures (`coding/testdata/{systemprompt,sessionprompt}`) were taken again 
 cases for the section and for switches in the middle of a run and between runs. They now run on
 pi's sources alone: `coding/testdata/pi-src-hooks.mjs` resolves pi's own packages, and the
 third-party ones the captures never call throw.
+
+## 10. Codemode, part one: the package (2026-12-23)
+
+Files: `packages/codemode/src/**`. The hosts, `extensions/{codemode,tool-search,mcp}` and durable's
+codemode, are the next parts; until then nothing calls the new discovery, and scripts see only the
+prelude's changes.
+
+| Commit | What | Go | Decision |
+|---|---|---|---|
+| `41579bb07`, `4d1a0f0fa`, `4b2431df3`, `e5d29bdc4` | discovery over one catalog: `api()` next to `searchTools()`, `describeTool()` and `describeNamespace()`, the fixed tool description, the `codemode` prompt section, the ranker | `codemode/{discovery,discoveryapi,ranking}.go` | ported (`Discover`, `CodemodeDescription`, `CodemodeSection`, `SearchCatalog`) |
+| `3b308631d` | what offered tools resolve to; members named but for case and punctuation | `codemode/{declarations,discovery}.go`, `prelude.js` | ported (`DescribeToolOutput`, `OfferedToolsLine`) |
+| `d3a56cf94` | pending namespaces: a script calls tools that are not registered yet | `codemode/{names,execution,sandbox,discovery}.go`, `prelude.js` | ported (`PendingNamespaces`, `ExecutePending`, `NamedNamespaces`, `FindToolNamed`) |
+| `6d3e342b2` | local `$ref`s in the search text and in output summaries | `codemode/{schemavalue,ranking,declarations}.go` | ported; an escape that is not UTF-8 names nothing |
+| `33cd7e507`, `771a327f9`, `19ad9ba80` | `NaN` and `Infinity` in console output; a script may declare `tools` and `console` | `prelude.js`, `codemode/vm.go` | ported |
+
+`prelude.js` is pi's at `bd6ea5c9` byte for byte. Its hash is part of the fingerprint of a
+deterministic run, so a durable script interrupted under an older engine is not replayed after the
+update: its call ends with an error result, as with any change of the sandbox.
+
+`codemode/testdata/discovery` holds pi's own answers for 86 lookups, 13 prompt sections, output
+summaries and tokens; `capture.mts` takes them. What differs:
+
+- Words of scripts written without spaces (Chinese, Japanese, Thai) are single characters here; pi
+  segments with ICU's dictionaries. Russian, Arabic, Hindi and Korean give the same words.
+- pi declares a titled type once per answer when its uses are one object. Schemas come as JSON here,
+  so uses that are drawn alike share the declaration.
+- A type nested in another of the same title keeps its declaration; pi's is overwritten by the outer
+  one, so the name says the wrong type.
+- `FindToolNamed` matches a name without an ASCII letter or digit only exactly; pi compares all such
+  names as equal.

@@ -46,6 +46,21 @@ type ExecuteOptions struct {
 	// JSON-serializable. The script's store() calls come back as
 	// Result.StoreWrites; persisting them is up to the caller.
 	Store map[string]any
+	// PendingNamespaces are namespaces whose tools may arrive while the script
+	// runs, such as those of an MCP server that is still connecting. A member
+	// under one that the script's tools lack (tools.mcp__docs__search,
+	// tools.mcp__docs.search, tools.mcp.docs.search or tools.MCP.Docs.Search
+	// for mcp__docs; the namespace's segments compared as ComparableNames)
+	// calls ExecutePending with the namespace's name and the rest as written
+	// (mcp__docs__search, mcp__docs__Search) instead of throwing that it does
+	// not exist. Under nested pending namespaces the longest wins
+	// (PendingNamespaceOf).
+	PendingNamespaces []string
+	// ExecutePending runs a call to a pending namespace's tool: the host waits
+	// for the namespace's tools if need be, then runs the tool the name names
+	// among them (FindToolNamed), or fails the call. Without it such calls
+	// fail as unknown tools. args and ctx are as in Tool.Execute.
+	ExecutePending func(ctx context.Context, name string, args json.RawMessage) (any, error)
 }
 
 // Sandbox holds the tool table and defaults; each Execute gets its own VM.
@@ -202,18 +217,20 @@ func (s *Sandbox) Execute(ctx context.Context, code string, opts ExecuteOptions)
 	}
 	e, err := newExecution(executionOptions{
 		data: vmStartData{
-			code:        code,
-			tools:       declared,
-			globals:     declaredGlobals,
-			memoryLimit: s.memLimit,
-			store:       store,
+			code:              code,
+			tools:             declared,
+			globals:           declaredGlobals,
+			pendingNamespaces: append([]string{}, opts.PendingNamespaces...),
+			memoryLimit:       s.memLimit,
+			store:             store,
 		},
-		tools:    tools,
-		globals:  globals,
-		timeout:  timeout,
-		ctx:      ctx,
-		register: s.register,
-		release:  s.release,
+		tools:          tools,
+		globals:        globals,
+		executePending: opts.ExecutePending,
+		timeout:        timeout,
+		ctx:            ctx,
+		register:       s.register,
+		release:        s.release,
 	})
 	if err != nil {
 		return Result{}, err
@@ -268,7 +285,9 @@ type RunOptions struct {
 	Seed    uint32
 	Tools   []DeclaredTool
 	Globals []DeclaredGlobal
-	Store   map[string]any
+	// PendingNamespaces are as in ExecuteOptions; their calls go to OnCall.
+	PendingNamespaces []string
+	Store             map[string]any
 	// Timeout is this run's deadline; 0 or negative means none (not the
 	// sandbox's default).
 	Timeout time.Duration
@@ -358,12 +377,13 @@ func (s *Sandbox) Start(ctx context.Context, code string, opts RunOptions) (*Run
 	}
 	e, err := newExecution(executionOptions{
 		data: vmStartData{
-			code:          code,
-			tools:         declared,
-			globals:       declaredGlobals,
-			memoryLimit:   s.memLimit,
-			store:         store,
-			deterministic: &deterministicStart{startedAt: opts.StartedAt, seed: opts.Seed},
+			code:              code,
+			tools:             declared,
+			globals:           declaredGlobals,
+			pendingNamespaces: append([]string{}, opts.PendingNamespaces...),
+			memoryLimit:       s.memLimit,
+			store:             store,
+			deterministic:     &deterministicStart{startedAt: opts.StartedAt, seed: opts.Seed},
 		},
 		timeout:  opts.Timeout,
 		ctx:      ctx,
