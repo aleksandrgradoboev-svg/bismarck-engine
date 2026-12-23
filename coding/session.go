@@ -941,7 +941,7 @@ func (s *Session) normalizePromptImages(images []ai.ImageContent) ([]ai.ImageCon
 	for _, img := range images {
 		// Whatever the payload decodes to goes to processImage, which is what
 		// reports one that is not an image — pi's Buffer.from never throws.
-		processed := processImage(decodeNodeBase64(img.Data), img.MimeType, true, resize)
+		processed := processImage(jstext.DecodeBase64(img.Data), img.MimeType, true, resize)
 		if !processed.Ok {
 			hints = append(hints, processed.Message)
 			continue

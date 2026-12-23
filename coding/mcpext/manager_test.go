@@ -277,3 +277,77 @@ func TestManagerProblems(t *testing.T) {
 		t.Fatalf("problems %q", got)
 	}
 }
+
+// TestServerSummary is pi's mcpServerSummary test.
+func TestServerSummary(t *testing.T) {
+	for _, c := range []struct{ description, instructions, want string }{
+		{" Docs search.\nMore. ", "Ignored.", "Docs search."},
+		{"", "\n  Web search for current information.\nDetails.", "Web search for current information."},
+		{"  ", "From instructions.", "From instructions."},
+		{"", "", ""},
+		{"", "Azure MCP server usage rules:\n- Use azd for deployments.", "- Use azd for deployments."},
+		{"", "Rules:\n\n Setup: \n Go.", "Go."},
+		{"", "Only a heading:", "Only a heading:"},
+		{"", "First:\nSecond:", "First:"},
+	} {
+		s := listing("docs", c.description, "")
+		s.Instructions = c.instructions
+		if got := serverSummary(s); got != c.want {
+			t.Errorf("%q, %q: %q, want %q", c.description, c.instructions, got, c.want)
+		}
+	}
+}
+
+// TestSummaryIsCutBetweenCharacters: a character outside the BMP on the cut is
+// dropped whole.
+func TestSummaryIsCutBetweenCharacters(t *testing.T) {
+	if got := truncateUnits("ab😀cd", 4); got != "ab…" {
+		t.Errorf("%q", got)
+	}
+	if got := truncateUnits("ab😀cd", 5); got != "ab😀…" {
+		t.Errorf("%q", got)
+	}
+}
+
+func vectorTool() mcp.Tool {
+	return mcp.Tool{Name: "vector", Description: "Vector search.", InputSchema: json.RawMessage(`{"type":"object","properties":{"$vectorSearch":{}}}`)}
+}
+
+// TestDemotedTools: a direct tool with parameter names providers reject is not
+// declared; codemode reaches it, and Problems says so.
+func TestDemotedTools(t *testing.T) {
+	direct := stdioEntry("docs")
+	direct.Config.Exposure = ExposureDirect
+	direct.Config.ToolExposure = []ToolExposureEntry{{Tool: "off", Exposure: ExposureHidden}}
+	hidden := vectorTool()
+	hidden.Name = "off"
+	second := vectorTool()
+	second.Name = "vector2"
+	m, _ := managerWith(t, []ServerEntry{direct}, map[string]fakeServerOptions{"docs": {tools: []mcp.Tool{tool("run"), vectorTool(), hidden, second}}})
+	if got, want := toolExposures(m), "mcp__docs__run=direct mcp__docs__vector=codemode mcp__docs__off=hidden mcp__docs__vector2=codemode"; got != want {
+		t.Fatalf("exposures %s", got)
+	}
+	if got := m.DirectTools(); len(got) != 1 || got[0].Name != "mcp__docs__run" {
+		t.Fatalf("direct tools %v", got)
+	}
+	if codemode, search := m.ConfiguredDiscovery(); !codemode || search {
+		t.Fatalf("discovery %v %v", codemode, search)
+	}
+	if codemode, _ := m.Discovery(); !codemode {
+		t.Fatal("Discovery does not ask for codemode")
+	}
+	off := false
+	unconnected := NewManager(ManagerOptions{Config: LoadedConfig{Servers: []ServerEntry{stdioEntry("docs")}, AutoEnableCodemode: &off}})
+	if codemode, _ := unconnected.Discovery(); codemode {
+		t.Fatal("Discovery asks for codemode with autoEnableCodemode false")
+	}
+	if got := strings.Join(m.Problems(), "|"); got != "docs: vector, vector2 only reachable from codemode (parameter names providers reject)" {
+		t.Fatalf("problems %q", got)
+	}
+	if err := m.SetEnabled("docs", false); err != nil {
+		t.Fatal(err)
+	}
+	if codemode, _ := m.ConfiguredDiscovery(); codemode || len(m.Problems()) != 0 {
+		t.Fatalf("disabled: codemode %v, problems %q", codemode, m.Problems())
+	}
+}

@@ -14,6 +14,7 @@ package toolsearch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -25,6 +26,7 @@ import (
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/coding"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/jstext"
 	"github.com/aleksandrgradoboev-svg/bismarck-engine/internal/search"
+	"github.com/aleksandrgradoboev-svg/bismarck-engine/mcp"
 )
 
 // ToolName is the tool's name (pi TOOL_SEARCH_TOOL_NAME).
@@ -86,6 +88,17 @@ func isSearchable(exposure coding.ToolExposure) bool {
 	return exposure == coding.ToolExposureCodemode || exposure == coding.ToolExposureDeferred
 }
 
+// isLoadable reports whether the tool can be declared: one whose parameter
+// names providers reject (an MCP tool moved off direct) would fail every
+// request.
+func isLoadable(tool agent.AgentTool) bool {
+	if tool.Parameters == nil {
+		return true
+	}
+	schema, err := json.Marshal(tool.Parameters)
+	return err != nil || mcp.IsInputSchemaDeclarable(schema)
+}
+
 type loadedTool struct{ name, description string }
 
 // searchAndLoad ranks the searchable tools that are not active yet and
@@ -95,7 +108,7 @@ func searchAndLoad(tools Tools, query string, limit int) []loadedTool {
 	var candidates []coding.ToolDefinition
 	var documents []Document
 	for _, d := range tools.AllTools() {
-		if isSearchable(d.Exposure) && !slices.Contains(active, d.Tool.Name) {
+		if isSearchable(d.Exposure) && !slices.Contains(active, d.Tool.Name) && isLoadable(d.Tool) {
 			candidates = append(candidates, d)
 			documents = append(documents, NewDocument(d.Tool, d.Namespace))
 		}

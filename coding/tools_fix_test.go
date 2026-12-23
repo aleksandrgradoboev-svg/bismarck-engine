@@ -785,14 +785,15 @@ func TestReadDirectoryEISDIR(t *testing.T) {
 }
 
 func TestTruncateLineUTF16(t *testing.T) {
-	// 499 BMP chars + one astral char: utf16 length is 501 > 500; JS slice(0,500)
-	// splits the surrogate pair, leaving a lone high surrogate (→ U+FFFD).
+	// 499 BMP chars + one astral char: utf16 length is 501 > 500, and the cut
+	// falls inside the astral char, which is dropped whole (pi
+	// truncate-surrogates.test.ts, issue #7121).
 	line := strings.Repeat("x", 499) + "🎈"
 	got, was := TruncateLine(line, 0)
 	if !was {
 		t.Fatal("expected truncation (501 UTF-16 units)")
 	}
-	if want := strings.Repeat("x", 499) + "�" + "... [truncated]"; got != want {
+	if want := strings.Repeat("x", 499) + "... [truncated]"; got != want {
 		t.Fatalf("surrogate split\n got: %q\nwant: %q", got, want)
 	}
 	// Astral counts as 2 units: balloon + 499 x = 501 units → keeps balloon + 498 x.
@@ -803,6 +804,10 @@ func TestTruncateLineUTF16(t *testing.T) {
 	}
 	if want := "🎈" + strings.Repeat("x", 498) + "... [truncated]"; got != want {
 		t.Fatalf("astral counting\n got: %q\nwant: %q", got, want)
+	}
+	// An astral char that ends exactly at the limit is kept.
+	if got, _ := TruncateLine(strings.Repeat("a", 498)+"🎈tail", 0); got != strings.Repeat("a", 498)+"🎈... [truncated]" {
+		t.Fatalf("astral at the limit: %q", got[490:])
 	}
 	// Exactly 500 units (astral = 2) is NOT truncated even though it is 501 runes... not: 499 runes.
 	line = "🎈" + strings.Repeat("x", 498)

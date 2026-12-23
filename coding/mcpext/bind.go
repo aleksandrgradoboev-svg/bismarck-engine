@@ -95,13 +95,28 @@ func (b *binder) sync() {
 // ensureDiscoveryActive activates the tool the configured exposures ask for:
 // codemode for codemode tools unless autoEnableCodemode is false, tool_search
 // for deferred ones (pi ensureDiscoveryActive). From the config, so it is
-// active before the servers connect. Only a tool of that name that declares
+// active before the servers connect, and before every prompt for connected
+// servers' demoted tools. Only a tool of that name that declares
 // ReachesTools can reach MCP tools; another tool of the same name is never
 // activated. When neither can reach them, it warns once.
+//
+// It holds b.mu while it changes the active set, so a server that connects
+// meanwhile registers its tools (sync) before or after, not in between, where
+// writing the older set back would deactivate them.
 func (b *binder) ensureDiscoveryActive() {
+	if warning := b.activateDiscovery(); warning != "" {
+		b.notify(warning)
+	}
+}
+
+// activateDiscovery is ensureDiscoveryActive without the notice, which it
+// returns; empty means none.
+func (b *binder) activateDiscovery() (warning string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	needsCodemode, needsToolSearch := b.m.ConfiguredDiscovery()
 	if !needsCodemode && !needsToolSearch {
-		return
+		return ""
 	}
 	all := b.sess.AllTools()
 	hasReaching := func(name string) bool {
@@ -122,20 +137,17 @@ func (b *binder) ensureDiscoveryActive() {
 	}
 	reachable := append(slices.Clone(active), activate...)
 	if (hasCodemode && slices.Contains(reachable, codemodeToolName)) || (hasToolSearch && slices.Contains(reachable, toolSearchToolName)) {
-		return
+		return ""
 	}
-	b.mu.Lock()
-	warned := b.warnedUnreachable
+	if b.warnedUnreachable {
+		return ""
+	}
 	b.warnedUnreachable = true
-	b.mu.Unlock()
-	if warned {
-		return
-	}
 	reason := ""
 	if needsCodemode && hasCodemode && !autoEnable {
 		reason = " (autoEnableCodemode is false)"
 	}
-	b.notify("MCP tools are only reachable from the codemode or tool_search tool, but neither is active" + reason + "; they cannot be called.")
+	return "MCP tools are only reachable from the codemode or tool_search tool, but neither is active" + reason + "; they cannot be called."
 }
 
 // beforeRun is pi's before_agent_start handler: the first prompt waits for
@@ -146,6 +158,8 @@ func (b *binder) beforeRun(ctx context.Context) {
 	if !b.m.WaitForStartup(ctx) {
 		b.notify("MCP servers are still connecting; their tools become available once connected.")
 	}
+	// A connected server's demoted tools need codemode.
+	b.ensureDiscoveryActive()
 	b.sess.SetPromptSection(ServersSectionName, b.m.ServersSection())
 }
 

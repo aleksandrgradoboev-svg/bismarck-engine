@@ -238,6 +238,14 @@ func quotedExposures() string {
 	return strings.Join(quoted, ", ")
 }
 
+func isStringArray(raw json.RawMessage) bool {
+	var items []any
+	if json.Unmarshal(raw, &items) != nil || items == nil {
+		return false
+	}
+	return !slices.ContainsFunc(items, func(item any) bool { _, ok := item.(string); return !ok })
+}
+
 func isStringMap(raw json.RawMessage) bool {
 	var m map[string]any
 	if json.Unmarshal(raw, &m) != nil || m == nil {
@@ -251,114 +259,184 @@ func isStringMap(raw json.RawMessage) bool {
 	return true
 }
 
-// ValidateServerConfig validates one mcpServers entry (pi
-// validateMcpServerConfig) and returns it with exposure aliases resolved, or
-// an error naming the problem.
+// ValidateServerConfig validates one entry of mcpServers (pi
+// validateMcpServerConfig: the fields MCP clients share first, then pi's own)
+// and returns it with exposure aliases resolved, or an error naming the
+// problem. Fields the entry's transport does not use are ignored.
 func ValidateServerConfig(name string, raw json.RawMessage) (ServerConfig, error) {
-	fail := func(format string, args ...any) (ServerConfig, error) {
-		return ServerConfig{}, fmt.Errorf(format, args...)
-	}
 	if !serverName.MatchString(name) {
-		return fail(`invalid server name "%s" (use letters, digits, "_" and "-")`, name)
+		return ServerConfig{}, fmt.Errorf(`invalid server name "%s" (use letters, digits, "_" and "-")`, name)
 	}
 	var fields map[string]json.RawMessage
 	if jsonKind(raw) != "object" || json.Unmarshal(raw, &fields) != nil {
-		return fail(`server "%s" must be an object`, name)
+		return ServerConfig{}, fmt.Errorf(`server "%s" must be an object`, name)
 	}
-	if e, ok := fields["exposure"]; ok {
-		fields["exposure"] = resolveAlias(e)
-		if _, valid := isExposure(fields["exposure"]); !valid {
-			return fail(`server "%s": exposure must be one of %s`, name, quotedExposures())
+	fail := func(problem string) (ServerConfig, error) {
+		return ServerConfig{}, fmt.Errorf(`server "%s": %s`, name, problem)
+	}
+	if problem := checkBaseFields(fields); problem != "" {
+		return fail(problem)
+	}
+	typ, typed := "", false
+	if t, ok := fields["type"]; ok {
+		typed = true
+		_ = json.Unmarshal(t, &typ)
+	}
+	if typ == "sse" {
+		return fail("legacy SSE transport is not supported; use the streamable HTTP URL")
+	}
+	keys := []string{"type", "exposure", "enabled", "protocol", "description", "timeout"}
+	switch {
+	case jsonKind(fields["url"]) == "string" && (!typed || typ == "http" || typ == "streamable-http"):
+		if problem := checkHTTPFields(fields); problem != "" {
+			return fail(problem)
+		}
+		keys = append(keys, "url", "headers", "oauth", "auth")
+	case jsonKind(fields["command"]) == "string" && (!typed || typ == "stdio"):
+		if problem := checkStdioFields(fields); problem != "" {
+			return fail(problem)
+		}
+		keys = append(keys, "command", "args", "env", "cwd")
+	default:
+		return ServerConfig{}, fmt.Errorf(`server "%s" needs either "command" (stdio) or "url" (streamable HTTP)`, name)
+	}
+	toolExposure, problem := checkExposures(fields)
+	if problem != "" {
+		return fail(problem)
+	}
+	if slices.Contains(keys, "url") {
+		if problem := checkAuth(fields); problem != "" {
+			return fail(problem)
 		}
 	}
-	var toolExposure []ToolExposureEntry
-	if te, ok := fields["toolExposure"]; ok {
-		if jsonKind(te) != "object" {
-			return fail(`server "%s": toolExposure must map tool names to exposures`, name)
-		}
-		keys, _ := orderedKeys(te)
-		var values map[string]json.RawMessage
-		_ = json.Unmarshal(te, &values)
-		for _, tool := range keys {
-			exposure, valid := isExposure(resolveAlias(values[tool]))
-			if !valid {
-				return fail(`server "%s": toolExposure "%s" must be one of %s`, name, tool, quotedExposures())
-			}
-			toolExposure = append(toolExposure, ToolExposureEntry{Tool: tool, Exposure: exposure})
+	// Only the fields checked above: encoding/json matches names regardless of
+	// case, so another spelling would set a field unchecked.
+	checked := map[string]json.RawMessage{}
+	for _, key := range keys {
+		if value, ok := fields[key]; ok {
+			checked[key] = value
 		}
 	}
+	var cfg ServerConfig
+	normalized, _ := json.Marshal(checked)
+	if err := json.Unmarshal(normalized, &cfg); err != nil {
+		return fail(err.Error())
+	}
+	cfg.ToolExposure = toolExposure
+	return cfg, nil
+}
+
+// checkBaseFields checks the fields every server shares (pi
+// validateBaseFields). Like the checks below, it returns what is wrong, or "".
+func checkBaseFields(fields map[string]json.RawMessage) string {
 	if e, ok := fields["enabled"]; ok && jsonKind(e) != "boolean" {
-		return fail(`server "%s": enabled must be a boolean`, name)
+		return "enabled must be a boolean"
 	}
 	if p, ok := fields["protocol"]; ok {
 		var mode mcp.ProtocolMode
 		if json.Unmarshal(p, &mode) != nil || mode != mcp.ProtocolAuto && mode != mcp.ProtocolStateless {
-			return fail(`server "%s": protocol must be "%s" or "%s"`, name, mcp.ProtocolAuto, mcp.ProtocolStateless)
+			return fmt.Sprintf(`protocol must be "%s" or "%s"`, mcp.ProtocolAuto, mcp.ProtocolStateless)
 		}
 	}
 	if d, ok := fields["description"]; ok && jsonKind(d) != "string" {
-		return fail(`server "%s": description must be a string`, name)
+		return "description must be a string"
 	}
 	if t, ok := fields["timeout"]; ok {
 		var v float64
 		if jsonKind(t) != "number" || json.Unmarshal(t, &v) != nil || !(v > 0) {
-			return fail(`server "%s": timeout must be a positive number of seconds`, name)
+			return "timeout must be a positive number of seconds"
 		}
 	}
-	var typ string
-	if t, ok := fields["type"]; ok {
-		_ = json.Unmarshal(t, &typ)
-	}
-	if typ == "sse" {
-		return fail(`server "%s": legacy SSE transport is not supported; use the streamable HTTP URL`, name)
-	}
+	return ""
+}
 
-	var cfg ServerConfig
-	normalized, _ := json.Marshal(fields)
-	if err := json.Unmarshal(normalized, &cfg); err != nil {
-		return fail(`server "%s": %v`, name, err)
+func checkHTTPFields(fields map[string]json.RawMessage) string {
+	u := serverURL(fields)
+	if u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "url must be an http or https URL"
 	}
-	cfg.ToolExposure = toolExposure
+	if h, ok := fields["headers"]; ok && !isStringMap(h) {
+		return "headers must map names to strings"
+	}
+	// OAuth sign-in is not ported yet, so its fields are not checked either.
+	if o, ok := fields["oauth"]; ok && jsonKind(o) != "object" {
+		return "oauth must be an object"
+	}
+	return ""
+}
 
-	if jsonKind(fields["url"]) == "string" && (typ == "" || typ == "http" || typ == "streamable-http") {
-		u, err := url.Parse(cfg.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fail(`server "%s": url must be an http or https URL`, name)
-		}
-		if h, ok := fields["headers"]; ok && !isStringMap(h) {
-			return fail(`server "%s": headers must map names to strings`, name)
-		}
-		if o, ok := fields["oauth"]; ok && jsonKind(o) != "object" {
-			return fail(`server "%s": oauth must be an object`, name)
-		}
-		if a, ok := fields["auth"]; ok {
-			if cfg.Auth == nil || cfg.Auth.Provider == "" || jsonKind(a) != "object" {
-				return fail(`server "%s": auth.provider must be a provider name`, name)
-			}
-			if u.Scheme != "https" && !slices.Contains(loopbackHosts, u.Hostname()) {
-				return fail(`server "%s": auth requires an https URL, or http on localhost, 127.0.0.1, or [::1]`, name)
-			}
-		}
-		cfg.Command, cfg.Args, cfg.Env, cfg.Cwd = "", nil, nil, ""
-		return cfg, nil
+func serverURL(fields map[string]json.RawMessage) *url.URL {
+	var text string
+	_ = json.Unmarshal(fields["url"], &text)
+	u, err := url.Parse(text)
+	if err != nil {
+		return nil
 	}
-	if jsonKind(fields["command"]) == "string" && (typ == "" || typ == "stdio") {
-		if a, ok := fields["args"]; ok {
-			var args []string
-			if jsonKind(a) != "array" || json.Unmarshal(a, &args) != nil {
-				return fail(`server "%s": args must be an array of strings`, name)
-			}
-		}
-		if e, ok := fields["env"]; ok && !isStringMap(e) {
-			return fail(`server "%s": env must map names to strings`, name)
-		}
-		if c, ok := fields["cwd"]; ok && jsonKind(c) != "string" {
-			return fail(`server "%s": cwd must be a string`, name)
-		}
-		cfg.URL, cfg.Headers, cfg.OAuth, cfg.Auth = "", nil, nil, nil
-		return cfg, nil
+	return u
+}
+
+func checkStdioFields(fields map[string]json.RawMessage) string {
+	if a, ok := fields["args"]; ok && !isStringArray(a) {
+		return "args must be an array of strings"
 	}
-	return fail(`server "%s" needs either "command" (stdio) or "url" (streamable HTTP)`, name)
+	if e, ok := fields["env"]; ok && !isStringMap(e) {
+		return "env must map names to strings"
+	}
+	if c, ok := fields["cwd"]; ok && jsonKind(c) != "string" {
+		return "cwd must be a string"
+	}
+	return ""
+}
+
+// checkExposures checks exposure and toolExposure, resolves aliases, in fields
+// for exposure, and returns toolExposure in the order written.
+func checkExposures(fields map[string]json.RawMessage) ([]ToolExposureEntry, string) {
+	if e, ok := fields["exposure"]; ok {
+		fields["exposure"] = resolveAlias(e)
+		if _, valid := isExposure(fields["exposure"]); !valid {
+			return nil, "exposure must be one of " + quotedExposures()
+		}
+	}
+	te, ok := fields["toolExposure"]
+	if !ok {
+		return nil, ""
+	}
+	if jsonKind(te) != "object" {
+		return nil, "toolExposure must map tool names to exposures"
+	}
+	var entries []ToolExposureEntry
+	keys, _ := orderedKeys(te)
+	var values map[string]json.RawMessage
+	_ = json.Unmarshal(te, &values)
+	for _, tool := range keys {
+		exposure, valid := isExposure(resolveAlias(values[tool]))
+		if !valid {
+			return nil, fmt.Sprintf(`toolExposure "%s" must be one of %s`, tool, quotedExposures())
+		}
+		entries = append(entries, ToolExposureEntry{Tool: tool, Exposure: exposure})
+	}
+	return entries, ""
+}
+
+// checkAuth checks auth of an HTTP server, which sends a provider's credential
+// to its URL.
+func checkAuth(fields map[string]json.RawMessage) string {
+	a, ok := fields["auth"]
+	if !ok {
+		return ""
+	}
+	var auth map[string]json.RawMessage
+	var provider string
+	if jsonKind(a) == "object" && json.Unmarshal(a, &auth) == nil {
+		_ = json.Unmarshal(auth["provider"], &provider)
+	}
+	if provider == "" {
+		return "auth.provider must be a provider name"
+	}
+	if u := serverURL(fields); u.Scheme != "https" && !slices.Contains(loopbackHosts, u.Hostname()) {
+		return "auth requires an https URL, or http on localhost, 127.0.0.1, or [::1]"
+	}
+	return ""
 }
 
 // isOverride: an entry without command, url or type overrides a server

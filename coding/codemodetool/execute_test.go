@@ -844,3 +844,21 @@ func TestScriptReach(t *testing.T) {
 		t.Fatalf("%v %v", all, words)
 	}
 }
+
+// TestTruncationKeepsWholeCharacters: a character outside the BMP on a cut is
+// dropped whole, not left as half a pair (pi issue #7121).
+func TestTruncationKeepsWholeCharacters(t *testing.T) {
+	if got := utf16Truncate("aaaa😀bbbb", 8); got != "aaaa..." {
+		t.Errorf("preview %q", got)
+	}
+	// Budget 8: 4 units each side, and both cuts fall inside a character.
+	text := "aaa😀" + strings.Repeat("m", 20) + "😀bbb"
+	out, path := truncateOutput(ai.ContentList{ai.TextContent{Text: text}}, 2)
+	if path != "" {
+		defer os.Remove(path)
+	}
+	got := out[0].(ai.TextContent).Text
+	if want := "Warning: truncated output (original token count: 8)\nTotal output lines: 1\n\naaa…6 tokens truncated…bbb\n\n"; !strings.HasPrefix(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
