@@ -1,0 +1,617 @@
+{
+	"description": "Run JavaScript in a sandbox: the input is the raw body of an async function (not JSON, no code fence). Tools are `await tools.<name>(args)`: the tools you are offered, and the tools and namespaces in the `codemode` section. Calls resolve to JSON values, or text for tools without an output type, and reject on failure, unless a tool with an output type resolves with a value reporting it (check its fields). Only what you `return` or `text()` comes back, so filter, join and count inside the script. The sandbox is plain JavaScript without Node or browser APIs (no `process`, `require`, `fs`, `fetch` or timers): reach files, commands and the network through tools.\nBefore first use, `return await api(...)` shows APIs: a namespace (signatures, or its tool names when it is large), tools by name (with their whole documentation), or `{ query: \"what you want to do\", namespace? }` to search. Ask for everything you need in one call; \"…\" marks text cut short.\nAlso: `console.log()`, `image(dataUrlOrImageBlock)`, `exit()`, `store(key, value)`/`load(key)` across calls, an optional first line `// @options: {\"max_output_tokens\": 10000, \"timeout_ms\": 60000}`.",
+	"tokens": [
+		[
+			"list",
+			"issue",
+			"git",
+			"hub",
+			"repo"
+		],
+		[
+			"search",
+			"query",
+			"http",
+			"server"
+		],
+		[
+			"repo",
+			"issue",
+			"search",
+			"query"
+		],
+		[
+			"поиск",
+			"документов"
+		],
+		[
+			"получитьдокументы2024"
+		],
+		[
+			"البحث",
+			"عن",
+			"الملفات"
+		],
+		[
+			"फ़ाइल",
+			"खोजें"
+		],
+		[
+			"éléments",
+			"cafés"
+		],
+		[
+			"문서",
+			"검색"
+		],
+		[
+			"café",
+			"café"
+		],
+		[],
+		[
+			"résumé",
+			"v2",
+			"x",
+			"ⅳ"
+		],
+		[
+			"числа",
+			"12",
+			"5",
+			"и",
+			"3",
+			"14"
+		],
+		[
+			"οδος",
+			"σίσυφος"
+		],
+		[
+			"class",
+			"box",
+			"buzz",
+			"quizz",
+			"sery",
+			"gas",
+			"address"
+		],
+		[
+			"b",
+			"c",
+			"d"
+		],
+		[
+			"naïve",
+			"utf8",
+			"test"
+		],
+		[
+			"i̇stanbul",
+			"ǆ",
+			"ß"
+		]
+	],
+	"searchTexts": [
+		"Get the latest release of a repository. Drafts are left out. repo Repository, e.g. octo/cat. a-b",
+		"List issues of a repository. repo state labels ids",
+		"List invoices of an account.\nPages hold 10; pass next_cursor for the next page. zeta account Account slug",
+		"Refund an invoice. Money goes back */ to the card. item name The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end. other id",
+		"Найти документ по номеру. Черновики не ищет. номер Номер документа limit",
+		"Остатки товаров на складах",
+		"Read a file. path",
+		"Inspect records. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words.  options Reconciliation options. mode reconciliation mode node tree node children node range fiscal period self remote bad all x none any tuple untyped free closed open odd empty",
+		""
+	],
+	"outputs": [
+		null,
+		"`number`",
+		"a value; `await api(\"a-tool\")` shows its type",
+		"`{ content, structuredContent?, isError? }`",
+		"`unknown`",
+		"`unknown`",
+		"`{  }`",
+		"`{ 7?, kind: \"page\", z?: {\"b\":1,\"a\":null}, items, meta?: { next, deep? } }`",
+		"`{ value } | { error? }`",
+		"`string | { e?: unknown; }`",
+		"`never`",
+		"`{ n?: { n? } }`",
+		"`unknown`",
+		"`\"a\" | \"b\"`"
+	],
+	"answers": [
+		{
+			"value": "type McpContent = { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string /* The text */ };\n\n// mcp__github\n// Repositories are owner/name. Ends *\\/ here.\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: McpContent[]; structuredContent?: { tag?: string; author?: { login?: string } }; isError?: boolean }>;\n// List issues of a repository.\ntools.mcp__github__list_issues(args: { repo?: string; state?: \"open\" | \"closed\"; labels?: (\"a|b\" | \"c&d\")[]; ids?: (string | number)[] }): Promise<{ content: McpContent[]; structuredContent?: unknown; isError?: boolean }>;",
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": "type McpContent = { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string /* The text */ };\n\n// mcp__github\n// Repositories are owner/name. Ends *\\/ here.\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: McpContent[]; structuredContent?: { tag?: string; author?: { login?: string } }; isError?: boolean }>;\n// List issues of a repository.\ntools.mcp__github__list_issues(args: { repo?: string; state?: \"open\" | \"closed\"; labels?: (\"a|b\" | \"c&d\")[]; ids?: (string | number)[] }): Promise<{ content: McpContent[]; structuredContent?: unknown; isError?: boolean }>;",
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": "type Item = { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end */ };\n\n// billing\n// List invoices of an account.\n// Pages hold 10; pass next_cursor for the next page.\ntools.list_invoices(args: { zeta?: string; account: string /* Account slug */ }): Promise<{ amount?: number /* Cents */ }>;\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: Item; other?: { id?: string } }): Promise<unknown>;",
+			"named": [
+				"billing"
+			]
+		},
+		{
+			"value": "// no namespace or tool named \"acme.pay\"; searching instead\n\n// nothing matches \"acme.pay\"",
+			"named": []
+		},
+		{
+			"value": "// billing\n// List invoices of an account.\n// Pages hold 10; pass next_cursor for the next page.\ntools.list_invoices(args: { zeta?: string; account: string /* Account slug */ }): Promise<{ amount?: number /* Cents */ }>;",
+			"named": [
+				"billing"
+			]
+		},
+		{
+			"value": "// billing\n// List invoices of an account.\n// Pages hold 10; pass next_cursor for the next page.\ntools.list_invoices(args: { zeta?: string; account: string /* Account slug */ }): Promise<{ amount?: number /* Cents */ }>;",
+			"named": []
+		},
+		{
+			"value": "type Item = { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end */ };\n\n// billing\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: Item; other?: { id?: string } }): Promise<unknown>;",
+			"named": []
+		},
+		{
+			"value": "type Item = { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end */ };\n\n// billing\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: Item; other?: { id?: string } }): Promise<unknown>;",
+			"named": []
+		},
+		{
+			"value": "type McpContent = { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string /* The text */ };\n\n// mcp__github\n// Repositories are owner/name. Ends *\\/ here.\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: McpContent[]; structuredContent?: { tag?: string; author?: { login?: string } }; isError?: boolean }>;",
+			"named": []
+		},
+		{
+			"value": "type McpContent = { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string /* The text */ };\n\n// mcp__github\n// Repositories are owner/name. Ends *\\/ here.\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: McpContent[]; structuredContent?: { tag?: string; author?: { login?: string } }; isError?: boolean }>;\n\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: McpContent[]; structuredContent?: { tag?: string; author?: { login?: string } }; isError?: boolean }>;\n// List issues of a repository.\ntools.mcp__github__list_issues(args: { repo?: string; state?: \"open\" | \"closed\"; labels?: (\"a|b\" | \"c&d\")[]; ids?: (string | number)[] }): Promise<{ content: McpContent[]; structuredContent?: unknown; isError?: boolean }>;",
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": "// Read a file.\ntools.read(args: { path?: string }): Promise<string>;\n\n// Read a file.\ntools.read(args: { path?: string }): Promise<string>;",
+			"named": []
+		},
+		{
+			"value": "type Node = { children?: unknown[] };\n\ntype Options = { mode?: string /* reconciliation mode */; node?: Node };\n\n// Inspect records. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words. More words.\ntools.inspect(args: { options?: Options; node?: Node; range?: unknown; self?: { options?: Options; node?: Node; range?: unknown; self?: unknown; remote?: unknown; bad?: unknown; all?: { x?: {\"b\":1,\"a\":[2,\"</b>\"]} } & (string | null); none?: never; any?: unknown; tuple?: unknown[]; untyped?: string[]; free?: object; closed?: {}; open?: object; odd?: unknown; empty?: never }; remote?: unknown; bad?: unknown; all?: { x?: {\"b\":1,\"a\":[2,\"</b>\"]} } & (string | null); none?: never; any?: unknown; tuple?: unknown[]; untyped?: string[]; free?: object; closed?: {}; open?: object; odd?: unknown; empty?: never }): Promise<{ ok: true } | { error?: string }>;",
+			"named": []
+		},
+		{
+			"value": "tools.bare(args: unknown): Promise<unknown>;",
+			"named": []
+		},
+		{
+			"value": "// empty",
+			"named": [
+				"empty"
+			]
+		},
+		{
+			"value": "// mcp__база (instructions: describeNamespace(\"mcp__база\"))\n// Найти документ по номеру. Черновики не ищет.\ntools.mcp______________________(args: { \"номер\": string /* Номер документа */; limit?: number }): Promise<string>;\n// Остатки товаров на складах\ntools.mcp_______________(args: Record<string, number>): Promise<{ \"склад\"?: string /* Склад */ }[]>;",
+			"named": [
+				"mcp__база"
+			]
+		},
+		{
+			"value": "// mcp__база (instructions: describeNamespace(\"mcp__база\"))\n// Найти документ по номеру. Черновики не ищет.\ntools.mcp______________________(args: { \"номер\": string /* Номер документа */; limit?: number }): Promise<string>;\n// Остатки товаров на складах\ntools.mcp_______________(args: Record<string, number>): Promise<{ \"склад\"?: string /* Склад */ }[]>;",
+			"named": [
+				"mcp__база"
+			]
+		},
+		{
+			"value": "// mcp__база (instructions: describeNamespace(\"mcp__база\"))\n// Найти документ по номеру. Черновики не ищет.\ntools.mcp______________________(args: { \"номер\": string /* Номер документа */; limit?: number }): Promise<string>;",
+			"named": [
+				"mcp__база"
+			]
+		},
+		{
+			"value": "// best matches for \"repository issues release invoices file\"\n// mcp__github\n// Repositories are owner/name. Ends *\\/ here.\n// List issues of a repository.\ntools.mcp__github__list_issues(args: { repo?: string; state?: \"open\" | \"closed\"; labels?: (\"a|b\" | \"c&d\")[]; ids?: (string | number)[] }): Promise<{ content: { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string }[]; structuredContent?: unknown; isError?: boolean }>;\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string }[]; structuredContent?: { tag?: string; author?: {…} }; isError?: boolean }>;\nlist_invoices(zeta?, account) — List invoices of an account.\nread(path?) — Read a file.\nbilling_refund(item?, other?) — Refund an invoice.\n// full signatures: api(\"<name>\")",
+			"named": []
+		},
+		{
+			"value": "// no namespace or tool named \"latest release\"; searching instead\n\n// best matches for \"latest release\"\n// mcp__github\n// Repositories are owner/name. Ends *\\/ here.\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string }[]; structuredContent?: { tag?: string; author?: {…} }; isError?: boolean }>;",
+			"named": []
+		},
+		{
+			"value": "type Item = { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end */ };\n\n// billing\n// List invoices of an account.\n// Pages hold 10; pass next_cursor for the next page.\ntools.list_invoices(args: { zeta?: string; account: string /* Account slug */ }): Promise<{ amount?: number /* Cents */ }>;\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: Item; other?: { id?: string } }): Promise<unknown>;",
+			"named": [
+				"billing"
+			]
+		},
+		{
+			"value": "type Item = { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end */ };\n\n// billing\n// List invoices of an account.\n// Pages hold 10; pass next_cursor for the next page.\ntools.list_invoices(args: { zeta?: string; account: string /* Account slug */ }): Promise<{ amount?: number /* Cents */ }>;\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: Item; other?: { id?: string } }): Promise<unknown>;",
+			"named": [
+				"billing"
+			]
+		},
+		{
+			"value": "// no namespace named \"nope\"",
+			"named": []
+		},
+		{
+			"value": "// no namespace named \"nope\"",
+			"named": []
+		},
+		{
+			"value": "// best matches for \"invoices account\"\n// billing\n// List invoices of an account.\n// Pages hold 10; pass next_cursor for the next page.\ntools.list_invoices(args: { zeta?: string; account: string /* Account slug */ }): Promise<{ amount?: number }>;",
+			"named": []
+		},
+		{
+			"value": "// best matches for \"latest release\"\n// mcp__github\n// Repositories are owner/name. Ends *\\/ here.\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string }[]; structuredContent?: { tag?: string; author?: {…} }; isError?: boolean }>;",
+			"named": []
+		},
+		{
+			"value": "type Node = { children?: unknown[] };\n\ntype Options = { mode?: string /* reconciliation mode */; node?: Node };\n\n// best matches for \"records\"\n// Inspect records. …\ntools.inspect(args: { options?: Options; node?: Node; range?: unknown; self?: { options?: Options; node?: Node; range?: unknown; self?: unknown; remote?: unknown; bad?: unknown; all?: { x?: {\"b\":1,\"a\":[2,\"</b>\"]} } & (string | null); none?: never; any?: unknown; tuple?: unknown[]; untyped?: string[]; free?: object; closed?: {}; open?: object; odd?: unknown; empty?: never }; remote?: unknown; bad?: unknown; all?: { x?: {\"b\":1,\"a\":[2,\"</b>\"]} } & (string | null); none?: never; any?: unknown; tuple?: unknown[]; untyped?: string[]; free?: object; closed?: {}; open?: object; odd?: unknown; empty?: never }): Promise<{ ok: true } | { error?: string }>;",
+			"named": []
+		},
+		{
+			"value": "type Node = { children?: unknown[] };\n\ntype Options = { mode?: string /* reconciliation mode */; node?: Node };\n\n// best matches for \"records\"\n// Inspect records. …\ntools.inspect(args: { options?: Options; node?: Node; range?: unknown; self?: { options?: Options; node?: Node; range?: unknown; self?: unknown; remote?: unknown; bad?: unknown; all?: { x?: {\"b\":1,\"a\":[2,\"</b>\"]} } & (string | null); none?: never; any?: unknown; tuple?: unknown[]; untyped?: string[]; free?: object; closed?: {}; open?: object; odd?: unknown; empty?: never }; remote?: unknown; bad?: unknown; all?: { x?: {\"b\":1,\"a\":[2,\"</b>\"]} } & (string | null); none?: never; any?: unknown; tuple?: unknown[]; untyped?: string[]; free?: object; closed?: {}; open?: object; odd?: unknown; empty?: never }): Promise<{ ok: true } | { error?: string }>;",
+			"named": []
+		},
+		{
+			"value": "// api() takes tool and namespace names, { query, namespace?, limit? } and { namespace }",
+			"named": []
+		},
+		{
+			"value": "// nothing matches \"kubernetes\"",
+			"named": []
+		},
+		{
+			"value": "// best matches for \"документ номер\"\n// mcp__база (instructions: describeNamespace(\"mcp__база\"))\n// Найти документ по номеру. Черновики не ищет.\ntools.mcp______________________(args: { \"номер\": string /* Номер документа */; limit?: number }): Promise<string>;",
+			"named": []
+		},
+		{
+			"value": "// best matches for \"остатки\"\n// mcp__база (instructions: describeNamespace(\"mcp__база\"))\n// Остатки товаров на складах\ntools.mcp_______________(args: Record<string, number>): Promise<{ \"склад\"?: string }[]>;",
+			"named": []
+		},
+		{
+			"value": "type McpContent = { \"2\"?: number; \"10\"?: number; type: \"text\" | \"image\"; text?: string /* The text */ };\n\n// mcp__github\n// Repositories are owner/name. Ends *\\/ here.\n// Get the latest release of a repository. Drafts are left out.\ntools.mcp__github__get_release(args: { repo: string /* Repository, e.g. octo/cat */; \"a-b\"?: number | null }): Promise<{ content: McpContent[]; structuredContent?: { tag?: string; author?: { login?: string } }; isError?: boolean }>;\n// List issues of a repository.\ntools.mcp__github__list_issues(args: { repo?: string; state?: \"open\" | \"closed\"; labels?: (\"a|b\" | \"c&d\")[]; ids?: (string | number)[] }): Promise<{ content: McpContent[]; structuredContent?: unknown; isError?: boolean }>;\n\n// Read a file.\ntools.read(args: { path?: string }): Promise<string>;",
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": "// mcp__база (instructions: describeNamespace(\"mcp__база\"))\n// Найти документ по номеру. Черновики не ищет.\ntools.mcp______________________(args: { \"номер\": string /* Номер документа */; limit?: number }): Promise<string>;\n// Остатки товаров на складах\ntools.mcp_______________(args: Record<string, number>): Promise<{ \"склад\"?: string /* Склад */ }[]>;",
+			"named": []
+		},
+		{
+			"value": "// no namespace or tool named \"null\"; searching instead\n\n// nothing matches \"null\"",
+			"named": []
+		},
+		{
+			"value": "// no namespace or tool named \"true\"; searching instead\n\n// nothing matches \"true\"",
+			"named": []
+		},
+		{
+			"value": "",
+			"named": []
+		},
+		{
+			"value": "// mcp__база (instructions: describeNamespace(\"mcp__база\"))\n// Найти документ по номеру. Черновики не ищет.\ntools.mcp______________________(args: { \"номер\": string /* Номер документа */; limit?: number }): Promise<string>;\n// Остатки товаров на складах\ntools.mcp_______________(args: Record<string, number>): Promise<{ \"склад\"?: string /* Склад */ }[]>;",
+			"named": []
+		},
+		{
+			"value": "type Item = { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long lo… */ };\n\n// best matches for \"refund item\"\n// billing\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: Item; other?: { id?: string } }): Promise<unknown>;\n\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end */ }; other?: { id?: string } }): Promise<unknown>;",
+			"named": []
+		},
+		{
+			"value": "type Item = { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end */ };\n\n// billing\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: Item; other?: { id?: string } }): Promise<unknown>;\n\n// best matches for \"refund item\"\n// Refund an invoice. Money goes back *\\/ to the card.\ntools.billing_refund(args: { item?: { name?: string /* The name of the item, long long long long long long long long long long long long long long long long long long long lo… */ }; other?: { id?: string } }): Promise<unknown>;",
+			"named": []
+		},
+		{
+			"value": "// api() takes tool and namespace names, { query, namespace?, limit? } and { namespace }",
+			"named": []
+		},
+		{
+			"value": "// big\n// 60 tools, called as tools.big__<name>(args). Signatures, several names at once: api(\"tool_1\", \"tool_3\"); search: api({ query: \"what you want to do\", namespace: \"big\" }).\ntool_1, tool_3, tool_5, tool_7, tool_9, tool_11, tool_13, tool_15, tool_17, tool_19, tool_21, tool_23, tool_25, tool_27, tool_29, tool_31, tool_33, tool_35, tool_37, tool_39, tool_41, tool_43, tool_45, tool_47, tool_49, tool_51, tool_53, tool_55, tool_57, tool_59, tool_61, tool_63, tool_65, tool_67, tool_69, tool_71, tool_73, tool_75, tool_77, tool_79, tool_81, tool_83, tool_85, tool_87, tool_89, tool_91, tool_93, tool_95, tool_97, tool_99, tool_101, tool_103, tool_105, tool_107, tool_109, tool_111, tool_113, tool_115, tool_117, tool_119",
+			"named": [
+				"big"
+			]
+		},
+		{
+			"value": "// mixed\n// Mind the gap.\n// 61 tools. Signatures, several names at once: api(\"tool_0\", \"tool_2\"); search: api({ query: \"what you want to do\", namespace: \"mixed\" }).\ntool_0, tool_2, tool_4, tool_6, tool_8, tool_10, tool_12, tool_14, tool_16, tool_18, tool_20, tool_22, tool_24, tool_26, tool_28, tool_30, tool_32, tool_34, tool_36, tool_38, tool_40, tool_42, tool_44, tool_46, tool_48, tool_50, tool_52, tool_54, tool_56, tool_58, tool_60, tool_62, tool_64, tool_66, tool_68, tool_70, tool_72, tool_74, tool_76, tool_78, tool_80, tool_82, tool_84, tool_86, tool_88, tool_90, tool_92, tool_94, tool_96, tool_98, tool_100, tool_102, tool_104, tool_106, tool_108, tool_110, tool_112, tool_114, tool_116, tool_118, stray",
+			"named": [
+				"mixed"
+			]
+		},
+		{
+			"value": "// big\n// Tool number 7 does a thing. It has a long description of what exactly it does.\ntools.big__tool_7(args: { id?: string /* xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx */ }): Promise<unknown>;",
+			"named": []
+		},
+		{
+			"value": "// big\n// 60 tools, called as tools.big__<name>(args). Signatures, several names at once: api(\"tool_1\", \"tool_3\"); search: api({ query: \"what you want to do\", namespace: \"big\" }).\ntool_1, tool_3, tool_5, tool_7, tool_9, tool_11, tool_13, tool_15, tool_17, tool_19, tool_21, tool_23, tool_25, tool_27, tool_29, tool_31, tool_33, tool_35, tool_37, tool_39, tool_41, tool_43, tool_45, tool_47, tool_49, tool_51, tool_53, tool_55, tool_57, tool_59, tool_61, tool_63, tool_65, tool_67, tool_69, tool_71, tool_73, tool_75, tool_77, tool_79, tool_81, tool_83, tool_85, tool_87, tool_89, tool_91, tool_93, tool_95, tool_97, tool_99, tool_101, tool_103, tool_105, tool_107, tool_109, tool_111, tool_113, tool_115, tool_117, tool_119\n\n// Tool number 7 does a thing. It has a long description of what exactly it does.\ntools.big__tool_7(args: { id?: string /* xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx */ }): Promise<unknown>;",
+			"named": [
+				"big"
+			]
+		},
+		{
+			"value": "// best matches for \"thing 7\" in big\n// big\n// Tool number 7 does a thing. It has a long description of what exactly it does.\ntools.big__tool_7(args: { id?: string /* xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… */ }): Promise<unknown>;\n// Tool number 1 does a thing. It has a long description of what exactly it does.\ntools.big__tool_1(args: { id?: string /* xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… */ }): Promise<unknown>;\nbig__tool_3(id?) — Tool number 3 does a thing.\nbig__tool_5(id?) — Tool number 5 does a thing.\nbig__tool_9(id?) — Tool number 9 does a thing.\nbig__tool_11(id?) — Tool number 11 does a thing.\n// full signatures: api(\"<name>\")",
+			"named": [
+				"big"
+			]
+		},
+		{
+			"value": "// best matches for \"number 7\"\n// big\n// Tool number 7 does a thing. It has a long description of what exactly it does.\ntools.big__tool_7(args: { id?: string /* xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… */ }): Promise<unknown>;\n// mixed\n// Mind the gap.\n// Tool number 0 does a thing. It has a long description of what exactly it does.\ntools.mixed__tool_0(args: { id?: string /* xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… */ }): Promise<unknown>;\nbig__tool_1(id?) — Tool number 1 does a thing.\nmixed__tool_2(id?) — Tool number 2 does a thing.\nbig__tool_3(id?) — Tool number 3 does a thing.\nmixed__tool_4(id?) — Tool number 4 does a thing.\n// full signatures: api(\"<name>\")",
+			"named": []
+		},
+		{
+			"value": "// mcp__blender (connecting: its tools are not listed yet; a call to one by name waits for it)",
+			"named": [
+				"mcp__blender"
+			]
+		},
+		{
+			"value": "// best matches for \"search\"\n// mcp__docs\n// Search.\ntools.mcp__docs__search(args: unknown): Promise<string>;\n\n// not searched, still connecting: mcp__blender; look again in a later script, or call a tool by name",
+			"named": []
+		},
+		{
+			"value": "// nothing matches \"zzz\"\n\n// not searched, still connecting: mcp__blender; look again in a later script, or call a tool by name",
+			"named": []
+		},
+		{
+			"value": "// mcp__blender (connecting: its tools are not listed yet; a call to one by name waits for it)",
+			"named": [
+				"mcp__blender"
+			]
+		},
+		{
+			"value": "// no namespace or tool named \"blender.render\"; searching instead\n\n// nothing matches \"blender.render\"\n\n// not searched, still connecting: mcp__blender; look again in a later script, or call a tool by name",
+			"named": [
+				"mcp__blender"
+			]
+		},
+		{
+			"value": "// mcp__docs\n// Search.\ntools.mcp__docs__search(args: unknown): Promise<string>;",
+			"named": [
+				"mcp__docs"
+			]
+		},
+		{
+			"value": "// notes\n// notes__list.\ntools.notes__list(args: unknown): Promise<unknown>;",
+			"named": [
+				"notes"
+			]
+		},
+		{
+			"value": "// notes\n// notes__list.\ntools.notes__list(args: unknown): Promise<unknown>;",
+			"named": [
+				"notes"
+			]
+		},
+		{
+			"value": "// notes\n// notes__list.\ntools.notes__list(args: unknown): Promise<unknown>;",
+			"named": [
+				"notes"
+			]
+		},
+		{
+			"value": "// notes\ntools.list(args: unknown): Promise<unknown>;",
+			"named": []
+		},
+		{
+			"value": "// books\n// books__list.\ntools.books__list(args: unknown): Promise<unknown>;",
+			"named": [
+				"books"
+			]
+		},
+		{
+			"value": "// notes\n// notes__read.\ntools.notes__read(args: unknown): Promise<unknown>;",
+			"named": []
+		},
+		{
+			"value": "// no namespace or tool named \"books.find\"; searching instead\n\n// best matches for \"books.find\"\ntools.books_find(args: unknown): Promise<unknown>;\n// books\n// books__list.\ntools.books__list(args: unknown): Promise<unknown>;",
+			"named": [
+				"books"
+			]
+		},
+		{
+			"value": "// no namespace or tool named \"notes_list\"; searching instead\n\n// best matches for \"notes_list\"\n// notes\n// notes__list.\ntools.notes__list(args: unknown): Promise<unknown>;\ntools.list(args: unknown): Promise<unknown>;\nbooks__list() — books__list.\nnotes__read() — notes__read.\n// full signatures: api(\"<name>\")",
+			"named": []
+		},
+		{
+			"value": [
+				{
+					"name": "mcp__github__get_release",
+					"description": "Get the latest release of a repository. Drafts are left out.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__get_release(args: {\n  // @integer\n  \"a-b\"?: number | null;\n  // Repository, e.g. octo/cat.\n  repo: string;\n}): Promise<{ content: Array<{\n  \"10\"?: number;\n  \"2\"?: number;\n  // The text.\n  text?: string;\n  type: \"text\" | \"image\";\n}>; isError?: boolean; structuredContent?: { author?: { login?: string; }; tag?: string; }; }>; };\n```"
+				}
+			],
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": [],
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": [
+				{
+					"name": "mcp__github__list_issues",
+					"description": "List issues of a repository.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__list_issues(args: { ids?: Array<string | number>; labels?: Array<\"a|b\" | \"c&d\">; repo?: string; state?: \"open\" | \"closed\"; }): Promise<{ content: Array<{\n  \"10\"?: number;\n  \"2\"?: number;\n  // The text.\n  text?: string;\n  type: \"text\" | \"image\";\n}>; isError?: boolean; structuredContent?: unknown; }>; };\n```"
+				}
+			],
+			"named": []
+		},
+		{
+			"value": [
+				{
+					"name": "mcp__github__list_issues",
+					"description": "List issues of a repository.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__list_issues(args: { ids?: Array<string | number>; labels?: Array<\"a|b\" | \"c&d\">; repo?: string; state?: \"open\" | \"closed\"; }): Promise<{ content: Array<{\n  \"10\"?: number;\n  \"2\"?: number;\n  // The text.\n  text?: string;\n  type: \"text\" | \"image\";\n}>; isError?: boolean; structuredContent?: unknown; }>; };\n```"
+				}
+			],
+			"named": []
+		},
+		{
+			"error": "searchTools() limit must be a positive integer",
+			"named": []
+		},
+		{
+			"error": "searchTools() limit must be a positive integer",
+			"named": []
+		},
+		{
+			"error": "searchTools() limit must be a positive integer",
+			"named": []
+		},
+		{
+			"error": "searchTools() namespace must be a string",
+			"named": []
+		},
+		{
+			"value": [
+				{
+					"name": "mcp__github__list_issues",
+					"description": "List issues of a repository.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__list_issues(args: { ids?: Array<string | number>; labels?: Array<\"a|b\" | \"c&d\">; repo?: string; state?: \"open\" | \"closed\"; }): Promise<{ content: Array<{\n  \"10\"?: number;\n  \"2\"?: number;\n  // The text.\n  text?: string;\n  type: \"text\" | \"image\";\n}>; isError?: boolean; structuredContent?: unknown; }>; };\n```"
+				}
+			],
+			"named": []
+		},
+		{
+			"value": [
+				{
+					"name": "mcp__github__list_issues",
+					"description": "List issues of a repository.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__list_issues(args: { ids?: Array<string | number>; labels?: Array<\"a|b\" | \"c&d\">; repo?: string; state?: \"open\" | \"closed\"; }): Promise<{ content: Array<{\n  \"10\"?: number;\n  \"2\"?: number;\n  // The text.\n  text?: string;\n  type: \"text\" | \"image\";\n}>; isError?: boolean; structuredContent?: unknown; }>; };\n```"
+				}
+			],
+			"named": []
+		},
+		{
+			"value": [],
+			"named": []
+		},
+		{
+			"error": "searchTools() expects a query string",
+			"named": []
+		},
+		{
+			"error": "searchTools() expects a query string",
+			"named": []
+		},
+		{
+			"value": "Read a file.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read(args: { path?: string; }): Promise<string>; };\n```",
+			"named": []
+		},
+		{
+			"value": "Refund an invoice. Money goes back */ to the card.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { billing_refund(args: { item?: {\n  // The name of the item, long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long end.\n  name?: string;\n}; other?: { id?: string; }; }): Promise<unknown>; };\n```",
+			"named": []
+		},
+		{
+			"value": null,
+			"named": []
+		},
+		{
+			"value": null,
+			"named": []
+		},
+		{
+			"error": "describeTool() expects a tool name",
+			"named": []
+		},
+		{
+			"value": "Get the latest release of a repository. Drafts are left out.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__get_release(args: {\n  // @integer\n  \"a-b\"?: number | null;\n  // Repository, e.g. octo/cat.\n  repo: string;\n}): Promise<{ content: Array<{\n  \"10\"?: number;\n  \"2\"?: number;\n  // The text.\n  text?: string;\n  type: \"text\" | \"image\";\n}>; isError?: boolean; structuredContent?: { author?: { login?: string; }; tag?: string; }; }>; };\n```",
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": {
+				"name": "billing",
+				"description": "Invoices",
+				"tools": [
+					"list_invoices",
+					"billing_refund"
+				]
+			},
+			"named": [
+				"billing"
+			]
+		},
+		{
+			"value": {
+				"name": "billing",
+				"description": "Invoices",
+				"tools": [
+					"list_invoices",
+					"billing_refund"
+				]
+			},
+			"named": [
+				"billing"
+			]
+		},
+		{
+			"value": {
+				"name": "mcp__github",
+				"description": "GitHub",
+				"instructions": "Repositories are\n  owner/name. Ends */ here.",
+				"tools": [
+					"mcp__github__get_release",
+					"mcp__github__list_issues"
+				]
+			},
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": null,
+			"named": [
+				"mcp__github"
+			]
+		},
+		{
+			"value": {
+				"name": "empty",
+				"description": "No tools",
+				"tools": []
+			},
+			"named": [
+				"empty"
+			]
+		},
+		{
+			"value": null,
+			"named": []
+		},
+		{
+			"error": "describeNamespace() expects a namespace name",
+			"named": []
+		}
+	],
+	"sections": [
+		"Tools scripts can call: read_notes, lost\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- _x\n- alpha (connecting: its tools are not listed yet; a call to one by name waits for it): soon\n- mcp__docs\n- mcp__github: GitHub server\n- Zeta\n- База: по-русски",
+		"\n### `read_notes`\nRead notes.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read_notes(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\nTools scripts can call: lost\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- _x\n- alpha (connecting: its tools are not listed yet; a call to one by name waits for it): soon\n- mcp__docs\n\n### `mcp__docs__search`\nSearch docs.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__search(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- mcp__github: GitHub server\n- Zeta\n- База: по-русски",
+		"\n### `read_notes`\nRead notes.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read_notes(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `lost`\nIts namespace is not listed.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { lost(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- _x\n- alpha (connecting: its tools are not listed yet; a call to one by name waits for it): soon\n- mcp__docs\n\n### `mcp__docs__search`\nSearch docs.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__search(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- mcp__github: GitHub server\n\n### `mcp__github__a`\nGitHub a.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__a(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- Zeta\n- База: по-русски",
+		"\n### `read_notes`\nRead notes.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read_notes(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `lost`\nIts namespace is not listed.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { lost(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- _x\n- alpha (connecting: its tools are not listed yet; a call to one by name waits for it): soon\n- mcp__docs\n\n### `mcp__docs__search`\nSearch docs.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__search(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- mcp__github: GitHub server\n\n### `mcp__github__a`\nGitHub a.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__a(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `mcp__github__b`\nGitHub b.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__b(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- Zeta\n- База: по-русски",
+		"\n### `read_notes`\nRead notes.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read_notes(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `lost`\nIts namespace is not listed.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { lost(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- _x\n- alpha (connecting: its tools are not listed yet; a call to one by name waits for it): soon\n- mcp__docs\n\n### `mcp__docs__search`\nSearch docs.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__search(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `mcp__docs__long`\nLong Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__long(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- mcp__github: GitHub server\n\n### `mcp__github__a`\nGitHub a.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__a(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `mcp__github__b`\nGitHub b.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__b(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `mcp__github__c_d` (`mcp__github__c-d`)\nGitHub c.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__c_d(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- Zeta\n- База: по-русски",
+		"Tools scripts can call: read_notes, lost\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- _x\n- alpha (connecting: its tools are not listed yet; a call to one by name waits for it): soon\n- mcp__docs\n\n### `mcp__docs__long`\nLong Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__docs__long(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n- mcp__github: GitHub server\n- Zeta\n- База: по-русски",
+		"\n### `read_notes`\nRead notes.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read_notes(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\n\n### `lost`\nIts namespace is not listed.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { lost(args: { [key: string]: unknown; }): Promise<string>; };\n```\n\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- _x\n- alpha (connecting: its tools are not listed yet; a call to one by name waits for it): soon\n- mcp__docs\n- mcp__github: GitHub server\n- Zeta\n- База: по-русски",
+		"Tools scripts can call: read, inspect, bare\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- billing: Invoices\n- empty: No tools\n- mcp__github: GitHub\n- mcp__база: Учётная база",
+		"\n### `read`\nRead a file.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { read(args: { path?: string; }): Promise<string>; };\n```\n\n\n### `bare`\ncodemode tool declaration:\n```ts\ndeclare const tools: { bare(args: unknown): Promise<unknown>; };\n```\n\nTools scripts can call: inspect\nNamespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- billing: Invoices\n\n### `list_invoices`\nList invoices of an account.\nPages hold 10; pass next_cursor for the next page.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { list_invoices(args: {\n  // Account slug\n  account: string;\n  zeta?: string;\n}): Promise<{\n  // Cents\n  // @integer\n  amount?: number;\n}>; };\n```\n\n- empty: No tools\n- mcp__github: GitHub\n\n### `mcp__github__list_issues`\nList issues of a repository.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp__github__list_issues(args: { ids?: Array<string | number>; labels?: Array<\"a|b\" | \"c&d\">; repo?: string; state?: \"open\" | \"closed\"; }): Promise<{ content: Array<{\n  \"10\"?: number;\n  \"2\"?: number;\n  // The text.\n  text?: string;\n  type: \"text\" | \"image\";\n}>; isError?: boolean; structuredContent?: unknown; }>; };\n```\n\n- mcp__база: Учётная база\n\n### `mcp______________________` (`mcp__база__найти_документ`)\nНайти документ по номеру. Черновики не ищет.\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp______________________(args: {\n  // @integer\n  limit?: number;\n  // Номер документа\n  \"номер\": string;\n}): Promise<string>; };\n```\n\n\n### `mcp_______________` (`mcp__база__остатки`)\nОстатки товаров на складах\n\ncodemode tool declaration:\n```ts\ndeclare const tools: { mcp_______________(args: { [key: string]: number; }): Promise<Array<{\n  // Склад\n  \"склад\"?: string;\n}>>; };\n```\n",
+		"Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- ns0: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns1: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns10: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns11: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns12: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns13: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns14: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns15: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns16: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns17: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns18: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns19: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns2: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns20: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns21: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns22: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns23: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns24: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns25: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns26: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns27: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns28: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns29: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns3: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns30: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns31: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns32: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns33: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns34: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns35: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns36: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns37: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns38: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns39: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns4: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns40: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns41: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns42: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns43: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns44: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns45: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns46: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns47: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns48: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns49: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns5: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns50: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns51: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns52: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns53: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns54: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns55: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns56: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns57: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns58: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns59: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns6: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns60: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns61: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns62: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns63: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns64: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns65: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns66: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns67: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns68: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns69: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns7: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns70: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns71: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns72: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns73: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns74: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns75: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns76: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns77: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns78: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns79: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns8: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns80: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns81: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns82: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns83: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns84: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns85: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns86: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns87: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns88: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns89: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns9: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns90: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns91: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns92: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns93: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns94: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns95: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns96: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns97: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns98: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n- ns99: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+		"Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- namespace_number_0\n- namespace_number_1\n- namespace_number_10\n- namespace_number_100\n- namespace_number_101\n- namespace_number_102\n- namespace_number_103\n- namespace_number_104\n- namespace_number_105\n- namespace_number_106\n- namespace_number_107\n- namespace_number_108\n- namespace_number_109\n- namespace_number_11\n- namespace_number_110\n- namespace_number_111\n- namespace_number_112\n- namespace_number_113\n- namespace_number_114\n- namespace_number_115\n- namespace_number_116\n- namespace_number_117\n- namespace_number_118\n- namespace_number_119\n- namespace_number_12\n- namespace_number_120\n- namespace_number_121\n- namespace_number_122\n- namespace_number_123\n- namespace_number_124\n- namespace_number_125\n- namespace_number_126\n- namespace_number_127\n- namespace_number_128\n- namespace_number_129\n- namespace_number_13\n- namespace_number_130\n- namespace_number_131\n- namespace_number_132\n- namespace_number_133\n- namespace_number_134\n- namespace_number_135\n- namespace_number_136\n- namespace_number_137\n- namespace_number_138\n- namespace_number_139\n- namespace_number_14\n- namespace_number_140\n- namespace_number_141\n- namespace_number_142\n- namespace_number_143\n- namespace_number_144\n- namespace_number_145\n- namespace_number_146\n- namespace_number_147\n- namespace_number_148\n- namespace_number_149\n- namespace_number_15\n- namespace_number_150\n- namespace_number_151\n- namespace_number_152\n- namespace_number_153\n- namespace_number_154\n- namespace_number_155\n- namespace_number_156\n- namespace_number_157\n- namespace_number_158\n- namespace_number_159\n- namespace_number_16\n- namespace_number_160\n- namespace_number_161\n- namespace_number_162\n- namespace_number_163\n- namespace_number_164\n- namespace_number_165\n- namespace_number_166\n- namespace_number_167\n- namespace_number_168\n- namespace_number_169\n- namespace_number_17\n- namespace_number_170\n- namespace_number_171\n- namespace_number_172\n- namespace_number_173\n- namespace_number_174\n- namespace_number_175\n- namespace_number_176\n- namespace_number_177\n- namespace_number_178\n- namespace_number_179\n- namespace_number_18\n- namespace_number_180\n- namespace_number_181\n- namespace_number_182\n- namespace_number_183\n- namespace_number_184\n- namespace_number_185\n- namespace_number_186\n- namespace_number_187\n- namespace_number_188\n- namespace_number_189\n- namespace_number_19\n- namespace_number_190\n- namespace_number_191\n- namespace_number_192\n- namespace_number_193\n- namespace_number_194\n- namespace_number_195\n- namespace_number_196\n- namespace_number_197\n- namespace_number_198\n- namespace_number_199\n- namespace_number_2\n- namespace_number_20\n- namespace_number_200\n- namespace_number_201\n- namespace_number_202\n- namespace_number_203\n- namespace_number_204\n- namespace_number_205\n- namespace_number_206\n- namespace_number_207\n- namespace_number_208\n- namespace_number_209\n- namespace_number_21\n- namespace_number_210\n- namespace_number_211\n- namespace_number_212\n- namespace_number_213\n- namespace_number_214\n- namespace_number_215\n- namespace_number_216\n- namespace_number_217\n- namespace_number_218\n- namespace_number_219\n- namespace_number_22\n- namespace_number_220\n- namespace_number_221\n- namespace_number_222\n- namespace_number_223\n- namespace_number_224\n- namespace_number_225\n- namespace_number_226\n- namespace_number_227\n- namespace_number_228\n- namespace_number_229\n- namespace_number_23\n- namespace_number_230\n- namespace_number_231\n- namespace_number_232\n- namespace_number_233\n- namespace_number_234\n- namespace_number_235\n- namespace_number_236\n- namespace_number_237\n- namespace_number_238\n- namespace_number_239\n- namespace_number_24\n- namespace_number_240\n- namespace_number_241\n- namespace_number_242\n- namespace_number_243\n- namespace_number_244\n- namespace_number_245\n- namespace_number_246\n- namespace_number_247\n- namespace_number_248\n- namespace_number_249\n- namespace_number_25\n- namespace_number_250\n- namespace_number_251\n- namespace_number_252\n- namespace_number_253\n- namespace_number_254\n- namespace_number_255\n- namespace_number_256\n- namespace_number_257\n- namespace_number_258\n- namespace_number_259\n- namespace_number_26\n- namespace_number_260\n- namespace_number_261\n- namespace_number_262\n- namespace_number_263\n- namespace_number_264\n- namespace_number_265\n- namespace_number_266\n- namespace_number_267\n- namespace_number_268\n- namespace_number_269\n- namespace_number_27\n- namespace_number_270\n- namespace_number_271\n- namespace_number_272\n- namespace_number_273\n- namespace_number_274\n- namespace_number_275\n- namespace_number_276\n- namespace_number_277\n- namespace_number_278\n- namespace_number_279\n- namespace_number_28\n- namespace_number_280\n- namespace_number_281\n- namespace_number_282\n- namespace_number_283\n- namespace_number_284\n- namespace_number_285\n- namespace_number_286\n- namespace_number_287\n- namespace_number_288\n- namespace_number_289\n- namespace_number_29\n- namespace_number_290\n- namespace_number_291\n- namespace_number_292\n- namespace_number_293\n- namespace_number_294\n- namespace_number_295\n- namespace_number_296\n- namespace_number_297\n- namespace_number_298\n- namespace_number_299\n- namespace_number_3\n- namespace_number_30\n- namespace_number_31\n- namespace_number_32\n- namespace_number_33\n- namespace_number_34\n- namespace_number_35\n- namespace_number_36\n- namespace_number_37\n- namespace_number_38\n- namespace_number_39\n- namespace_number_4\n- namespace_number_40\n- namespace_number_41\n- namespace_number_42\n- namespace_number_43\n- namespace_number_44\n- namespace_number_45\n- namespace_number_46\n- namespace_number_47\n- namespace_number_48\n- namespace_number_49\n- namespace_number_5\n- namespace_number_50\n- namespace_number_51\n- namespace_number_52\n- namespace_number_53\n- namespace_number_54\n- namespace_number_55\n- namespace_number_56\n- namespace_number_57\n- namespace_number_58\n- namespace_number_59\n- namespace_number_6\n- namespace_number_60\n- namespace_number_61\n- namespace_number_62\n- namespace_number_63\n- namespace_number_64\n- namespace_number_65\n- namespace_number_66\n- namespace_number_67\n- namespace_number_68\n- namespace_number_69\n- namespace_number_7\n- namespace_number_70\n- namespace_number_71\n- namespace_number_72\n- namespace_number_73\n- namespace_number_74\n- namespace_number_75\n- namespace_number_76\n- namespace_number_77\n- namespace_number_78\n- namespace_number_79\n- namespace_number_8\n- namespace_number_80\n- namespace_number_81\n- namespace_number_82\n- namespace_number_83\n- namespace_number_84\n- namespace_number_85\n- namespace_number_86\n- namespace_number_87\n- namespace_number_88\n- namespace_number_89\n- namespace_number_9\n- namespace_number_90\n- namespace_number_91\n- namespace_number_92\n- namespace_number_93\n- namespace_number_94\n- namespace_number_95\n- namespace_number_96\n- namespace_number_97\n- namespace_number_98\n- namespace_number_99",
+		"Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__blender (connecting: its tools are not listed yet; a call to one by name waits for it): Blender\n- mcp__docs",
+		""
+	],
+	"offered": [
+		"In scripts, the tools you are offered resolve to text, except: `tools.mcp__github__get_release()` to `{ content, structuredContent?: { tag?, author? }, isError? }`; `tools.mcp__github__list_issues()` to `{ content, structuredContent?, isError? }`; `tools.list_invoices()` to `{ amount? }`; `tools.billing_refund()`, `tools.bare()` to `unknown`; `tools.mcp_______________()` to a value; `await api(\"mcp__база__остатки\")` shows its type; `tools.inspect()` to `{ ok: true } | { error? }`.",
+		"In scripts, the tools you are offered resolve to text, except: `tools.mixed__tool_0()`, `tools.big__tool_1()`, `tools.mixed__tool_2()`, `tools.big__tool_3()`, `tools.mixed__tool_4()`, `tools.big__tool_5()`, `tools.mixed__tool_6()`, `tools.big__tool_7()`, `tools.mixed__tool_8()`, `tools.big__tool_9()`, `tools.mixed__tool_10()`, `tools.big__tool_11()`, `tools.mixed__tool_12()`, `tools.big__tool_13()`, `tools.mixed__tool_14()`, `tools.big__tool_15()`, `tools.mixed__tool_16()`, `tools.big__tool_17()`, `tools.mixed__tool_18()`, `tools.big__tool_19()`, `tools.mixed__tool_20()`, `tools.big__tool_21()`, `tools.mixed__tool_22()`, `tools.big__tool_23()`, `tools.mixed__tool_24()`, `tools.big__tool_25()`, `tools.mixed__tool_26()`, `tools.big__tool_27()`, `tools.mixed__tool_28()`, `tools.big__tool_29()`, `tools.mixed__tool_30()`, `tools.big__tool_31()`, `tools.mixed__tool_32()`, `tools.big__tool_33()`, `tools.mixed__tool_34()`, `tools.big__tool_35()`, `tools.mixed__tool_36()`, `tools.big__tool_37()`, `tools.mixed__tool_38()`, `tools.big__tool_39()`, `tools.mixed__tool_40()`, `tools.big__tool_41()`, `tools.mixed__tool_42()`, `tools.big__tool_43()`, `tools.mixed__tool_44()`, `tools.big__tool_45()`, `tools.mixed__tool_46()`, `tools.big__tool_47()`, `tools.mixed__tool_48()`, `tools.big__tool_49()`, `tools.mixed__tool_50()`, `tools.big__tool_51()`, `tools.mixed__tool_52()`, `tools.big__tool_53()`, `tools.mixed__tool_54()`, `tools.big__tool_55()`, `tools.mixed__tool_56()`, `tools.big__tool_57()`, `tools.mixed__tool_58()`, `tools.big__tool_59()`, `tools.mixed__tool_60()`, `tools.big__tool_61()`, `tools.mixed__tool_62()`, `tools.big__tool_63()`, `tools.mixed__tool_64()`, `tools.big__tool_65()`, `tools.mixed__tool_66()`, `tools.big__tool_67()`, `tools.mixed__tool_68()`, `tools.big__tool_69()`, `tools.mixed__tool_70()`, `tools.big__tool_71()`, `tools.mixed__tool_72()`, `tools.big__tool_73()`, `tools.mixed__tool_74()`, `tools.big__tool_75()`, `tools.mixed__tool_76()`, `tools.big__tool_77()`, `tools.mixed__tool_78()`, `tools.big__tool_79()`, `tools.mixed__tool_80()`, `tools.big__tool_81()`, `tools.mixed__tool_82()`, `tools.big__tool_83()`, `tools.mixed__tool_84()`, `tools.big__tool_85()`, `tools.mixed__tool_86()`, `tools.big__tool_87()`, `tools.mixed__tool_88()`, `tools.big__tool_89()`, `tools.mixed__tool_90()`, `tools.big__tool_91()`, `tools.mixed__tool_92()`, `tools.big__tool_93()`, `tools.mixed__tool_94()`, `tools.big__tool_95()`, `tools.mixed__tool_96()`, `tools.big__tool_97()`, `tools.mixed__tool_98()`, `tools.big__tool_99()`, `tools.mixed__tool_100()`, `tools.big__tool_101()`, `tools.mixed__tool_102()`, `tools.big__tool_103()`, `tools.mixed__tool_104()`, `tools.big__tool_105()`, `tools.mixed__tool_106()`, `tools.big__tool_107()`, `tools.mixed__tool_108()`, `tools.big__tool_109()`, `tools.mixed__tool_110()`, `tools.big__tool_111()`, `tools.mixed__tool_112()`, `tools.big__tool_113()`, `tools.mixed__tool_114()`, `tools.big__tool_115()`, `tools.mixed__tool_116()`, `tools.big__tool_117()`, `tools.mixed__tool_118()`, `tools.big__tool_119()`, `tools.stray()` to `unknown`.",
+		"",
+		"In scripts, the tools you are offered resolve to text, except: `tools.notes__list()`, `tools.notes__read()`, `tools.books__list()`, `tools.list()`, `tools.books_find()` to `unknown`.",
+		"",
+		"",
+		"",
+		""
+	],
+	"pendingNamespaces": [
+		"mcp__docs",
+		"mcp__docs__deep",
+		"mcp__docs",
+		null,
+		null
+	]
+}

@@ -149,9 +149,11 @@ type executionOptions struct {
 	data    vmStartData
 	tools   map[string]Tool
 	globals map[string]Tool
-	timeout time.Duration // <= 0: none
-	ctx     context.Context
-	control *control
+	// executePending runs a call to a pending namespace's tool; nil fails it.
+	executePending func(ctx context.Context, name string, args json.RawMessage) (any, error)
+	timeout        time.Duration // <= 0: none
+	ctx            context.Context
+	control        *control
 	// register is called before the VM starts and may refuse the run;
 	// release once the VM has stopped.
 	register func(*execution) error
@@ -160,36 +162,42 @@ type executionOptions struct {
 
 // execution is one script run in its own VM.
 type execution struct {
-	mu        sync.Mutex
-	finished  bool
-	session   *vmSession
-	tools     map[string]Tool
-	globals   map[string]Tool
-	control   *control
-	delivered map[int]bool
-	output    []OutputItem
-	calls     []*Call
-	pending   map[int]*pendingCall
-	timer     *time.Timer
-	stopAbort func() bool
-	result    chan Result
-	released  chan struct{}
-	release   func(*execution)
+	mu       sync.Mutex
+	finished bool
+	session  *vmSession
+	tools    map[string]Tool
+	globals  map[string]Tool
+	// pendingNamespaces and executePending: calls to tools the script started
+	// without, under a namespace whose tools may still arrive.
+	pendingNamespaces []string
+	executePending    func(ctx context.Context, name string, args json.RawMessage) (any, error)
+	control           *control
+	delivered         map[int]bool
+	output            []OutputItem
+	calls             []*Call
+	pending           map[int]*pendingCall
+	timer             *time.Timer
+	stopAbort         func() bool
+	result            chan Result
+	released          chan struct{}
+	release           func(*execution)
 	// unsent holds results produced before the VM's session existed.
 	unsent []hostMessage
 }
 
 func newExecution(o executionOptions) (*execution, error) {
 	e := &execution{
-		tools:     o.tools,
-		globals:   o.globals,
-		control:   o.control,
-		delivered: map[int]bool{},
-		output:    []OutputItem{},
-		pending:   map[int]*pendingCall{},
-		result:    make(chan Result, 1),
-		released:  make(chan struct{}),
-		release:   o.release,
+		tools:             o.tools,
+		globals:           o.globals,
+		pendingNamespaces: o.data.pendingNamespaces,
+		executePending:    o.executePending,
+		control:           o.control,
+		delivered:         map[int]bool{},
+		output:            []OutputItem{},
+		pending:           map[int]*pendingCall{},
+		result:            make(chan Result, 1),
+		released:          make(chan struct{}),
+		release:           o.release,
 	}
 	if err := o.register(e); err != nil {
 		return nil, err
@@ -347,9 +355,19 @@ func (e *execution) runCall(ctx context.Context, id int, target, name string, ar
 	if isTool {
 		table = e.tools
 	}
+	tool, ok := table[name]
+	if !ok && isTool && e.executePending != nil {
+		// A tool the script started without, under a pending namespace: the
+		// host waits for it.
+		if _, pending := PendingNamespaceOf(name, e.pendingNamespaces); pending {
+			tool, ok = Tool{Name: name, Execute: func(ctx context.Context, args json.RawMessage) (any, error) {
+				return e.executePending(ctx, name, args)
+			}}, true
+		}
+	}
 	reply := hostMessage{id: id}
 	status := CallError
-	if tool, ok := table[name]; !ok || tool.Execute == nil {
+	if !ok || tool.Execute == nil {
 		reply.payload = ptr(fmt.Sprintf("Unknown %s %q", target, name))
 	} else if value, err := callTool(ctx, tool, args); err != nil {
 		reply.payload = ptr(err.Error())

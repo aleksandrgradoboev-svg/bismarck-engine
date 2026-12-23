@@ -291,6 +291,16 @@ func TestDeterministicGlobalsAndRejections(t *testing.T) {
 	}
 }
 
+func TestDeterministicPendingNamespaces(t *testing.T) {
+	s := newSandbox(t, Options{})
+	rec := start(t, s, "return await tools.mcp.docs.search({ q: 1 });", startOpts{RunOptions: RunOptions{PendingNamespaces: []string{"mcp__docs"}}})
+	wantValue(t, rec.run.Wait(), `{"q":1}`)
+	calls, _, _ := rec.snapshot()
+	if len(calls) != 1 || calls[0].Target != "tool" || calls[0].Name != "mcp__docs__search" {
+		t.Fatalf("calls %+v", calls)
+	}
+}
+
 func TestDeterministicMonotonicClock(t *testing.T) {
 	s := newSandbox(t, Options{})
 	rec := start(t, s, "const before = Date.now(); await tools.wait(1); return [before, Date.now(), performance.now()]", startOpts{})

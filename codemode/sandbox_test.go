@@ -405,8 +405,61 @@ func TestUnawaitedCallsAreCancelled(t *testing.T) {
 	}
 }
 
+func constTool(name, value string) Tool {
+	return Tool{Name: name, Execute: func(context.Context, json.RawMessage) (any, error) { return value, nil }}
+}
+
+func errorMessage(r Result) string {
+	if r.OK {
+		return ""
+	}
+	return r.Error.Message
+}
+
+func TestLocalToolsAndConsoleDeclarations(t *testing.T) {
+	s := newSandbox(t, Options{Tools: []Tool{echoTool()}})
+	for _, declaration := range []string{"const tools", "let tools", "const console", "let console"} {
+		name := strings.Fields(declaration)[1]
+		r := exec(t, s, `
+			`+declaration+` = await globalThis.tools.echo("local");
+			text(`+name+`);
+			globalThis.console.log("global");
+			return await globalThis.tools.echo("global");
+		`)
+		wantValue(t, r, `"global"`)
+		if len(r.Output) != 2 || r.Output[0].Text != "local" || r.Output[1].Text != "global" || !r.Output[1].Console {
+			t.Errorf("%s: output %+v", declaration, r.Output)
+		}
+		if len(r.Calls) != 2 || r.Calls[0].Status != CallOK || r.Calls[1].Status != CallOK {
+			t.Errorf("%s: calls %+v", declaration, r.Calls)
+		}
+	}
+}
+
+// pi #11901.
+func TestNonFiniteNumbersInConsoleAndThrownValues(t *testing.T) {
+	s := newSandbox(t, Options{})
+	r := exec(t, s, `console.log("avg", 0 / 0, 1 / 0, -1 / 0, { a: 1 }); text(0 / 0);`)
+	if len(r.Output) != 2 || r.Output[0].Text != `avg NaN Infinity -Infinity {"a":1}` || r.Output[1].Text != "NaN" {
+		t.Errorf("output %+v", r.Output)
+	}
+	if e := wantError(t, exec(t, s, "throw NaN"), ErrorScript); e.Message != "NaN" {
+		t.Errorf("thrown %q", e.Message)
+	}
+}
+
+func TestMembersNamedButForCaseAndPunctuation(t *testing.T) {
+	s := newSandbox(t, Options{
+		Tools:   []Tool{echoTool(), constTool("web-search", "found"), constTool("mcp__radius__members_list", "members")},
+		Globals: []Tool{constTool("models.classify", "classified")},
+	})
+	wantValue(t, exec(t, s, `return [
+		tools.Echo === tools.echo, await tools.WebSearch({}), await tools.mcp__radius.MembersList(), await models.Classify(),
+	];`), `[true,"found","members","classified"]`)
+}
+
 func TestCloseMatchesForMissingTools(t *testing.T) {
-	s := newSandbox(t, Options{Tools: []Tool{echoTool(), {Name: "web-search", Execute: func(context.Context, json.RawMessage) (any, error) { return "", nil }}}})
+	s := newSandbox(t, Options{Tools: []Tool{echoTool(), constTool("e-cho", ""), constTool("web-search", "")}})
 	attempt := func(expr string) string {
 		r := exec(t, s, "return "+expr+";")
 		if r.OK {
@@ -414,17 +467,119 @@ func TestCloseMatchesForMissingTools(t *testing.T) {
 		}
 		return r.Error.Message
 	}
-	if got := attempt("tools.Echo"); got != `tools.Echo does not exist. Did you mean tools.echo? ALL_TOOLS lists every tool; searchTools(query) finds tools by topic. Check for a member with "Echo" in tools.` {
+	// Two tools are spelled echo but for punctuation: neither is called.
+	if got := attempt("tools.Echo"); got != `tools.Echo does not exist. Did you mean tools.echo, tools.e_cho? ALL_TOOLS lists every tool. Check for a member with "Echo" in tools.` {
 		t.Errorf("got %q", got)
 	}
-	if got := attempt("tools.websearch"); !strings.Contains(got, "Did you mean tools.web_search?") {
+	if got := attempt("tools.search"); !strings.Contains(got, "Did you mean tools.web_search?") {
 		t.Errorf("got %q", got)
 	}
-	if got := attempt("tools.nothing"); !strings.Contains(got, "Available: echo, web_search.") {
+	if got := attempt("tools.nothing"); !strings.Contains(got, "Available: echo, e_cho, web_search.") {
 		t.Errorf("got %q", got)
 	}
 	if got := attempt("['echo' in tools, 'nothing' in tools, String(tools.toString), JSON.stringify(tools)]"); canon(t, []byte(got)) != `[true,false,"undefined","{}"]` {
 		t.Errorf("got %q", got)
+	}
+	api := constTool("api", "")
+	api.Spread = true
+	withAPI := newSandbox(t, Options{Tools: []Tool{echoTool()}, Globals: []Tool{api}})
+	if got := errorMessage(exec(t, withAPI, "return tools.billing;")); !strings.Contains(got, `await api("billing") shows the APIs it may mean.`) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDeclarationHidingAGlobal(t *testing.T) {
+	s := newSandbox(t, Options{})
+	if got := errorMessage(exec(t, s, `const text = text("a"); return text;`)); got != "text is not initialized: the script declares its own text, which hides the global text; name the variable differently" {
+		t.Errorf("got %q", got)
+	}
+	if got := errorMessage(exec(t, s, "const value = later; const later = 1; return value;")); got != "later is not initialized" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDottedNamespaces(t *testing.T) {
+	s := newSandbox(t, Options{Tools: []Tool{constTool("mcp__radius__members_list", "members"), constTool("mcp__radius__orgs_list", "orgs")}})
+	wantValue(t, exec(t, s, `return {
+		calls: [await tools.mcp__radius.members_list(), await tools.mcp.radius.orgs_list(), await tools.mcp.radius__orgs_list(), await tools.MCP.Radius.Orgs_List()],
+		truthy: Boolean(tools.mcp__radius),
+		same: tools.mcp__radius === tools.mcp.radius,
+		listed: ['mcp__radius' in tools, Object.keys(tools)],
+		members: Object.keys(tools.mcp__radius),
+	};`), `{"calls":["members","orgs","orgs","orgs"],"truthy":true,"same":true,
+		"listed":[false,["mcp__radius__members_list","mcp__radius__orgs_list"]],"members":["members_list","orgs_list"]}`)
+	for script, want := range map[string]string{
+		"return tools.mcp__radius.member_list;":                 `tools.mcp__radius.member_list does not exist. Available: members_list, orgs_list. ALL_TOOLS lists every tool. Check for a member with "member_list" in tools.mcp__radius.`,
+		`return await tools.mcp__radius({ query: "members" });`: "tools.mcp__radius is a namespace, not a tool: call one of its tools, tools.mcp__radius.members_list(args). ALL_TOOLS lists every tool.",
+	} {
+		if got := errorMessage(exec(t, s, script)); got != want {
+			t.Errorf("%s\n got %q\nwant %q", script, got, want)
+		}
+	}
+	if got := errorMessage(exec(t, s, "return tools.mcp__radiu;")); !strings.Contains(got, "tools.mcp__radiu does not exist.") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestPendingNamespaces(t *testing.T) {
+	s := newSandbox(t, Options{Tools: []Tool{constTool("mcp__radius__members_list", "members"), constTool("mcp__docs__list", "listed")}})
+	var mu sync.Mutex
+	var called []string
+	pending := ExecuteOptions{
+		PendingNamespaces: []string{"mcp__docs", "mcp__docs__deep"},
+		ExecutePending: func(_ context.Context, name string, args json.RawMessage) (any, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			called = append(called, name)
+			return map[string]any{"name": name, "args": args}, nil
+		},
+	}
+	r := exec(t, s, `return [
+		await tools.mcp__docs__search({ q: 1 }),
+		await tools.mcp__docs.search({ q: 2 }),
+		await tools.mcp.docs.search({ q: 3 }),
+		await tools.MCP.Docs.Search({ q: 4 }),
+		await tools.MCP__Docs__Search({ q: 5 }),
+		// A tool already there wins over a pending call, also spelled otherwise.
+		await tools.mcp.docs.List(),
+		await tools.MCP.Radius.members_list(),
+		// The longest pending namespace, and names below a pending tool's.
+		await tools.mcp.docs.deep.x({ q: 6 }),
+		await tools.mcp.docs.a.b({ q: 7 }),
+		"mcp__docs__search" in tools,
+	];`, pending)
+	// The namespace's name, the rest as written: the host matches it to a tool.
+	wantValue(t, r, `[
+		{"name":"mcp__docs__search","args":{"q":1}}, {"name":"mcp__docs__search","args":{"q":2}}, {"name":"mcp__docs__search","args":{"q":3}},
+		{"name":"mcp__docs__Search","args":{"q":4}}, {"name":"mcp__docs__Search","args":{"q":5}}, "listed", "members",
+		{"name":"mcp__docs__deep__x","args":{"q":6}}, {"name":"mcp__docs__a__b","args":{"q":7}}, false]`)
+	if len(called) != 7 || len(r.Calls) != 9 {
+		t.Errorf("called %q, recorded %+v", called, r.Calls)
+	}
+	if r := exec(t, s, "return (await tools.mcp__docs__deep({})).name;", pending); string(r.Value) != `"mcp__docs__deep"` {
+		t.Errorf("a pending namespace below another: %+v", r)
+	}
+	for script, want := range map[string]string{
+		"return await tools.mcp({});":      "tools.mcp is a namespace, not a tool",
+		"return tools.mcp__other__search;": "tools.mcp__other__search does not exist.",
+	} {
+		if got := errorMessage(exec(t, s, script, pending)); !strings.Contains(got, want) {
+			t.Errorf("%s: %q", script, got)
+		}
+	}
+	if got := errorMessage(exec(t, s, "return tools.mcp__docs__search;")); !strings.Contains(got, "tools.mcp__docs__search does not exist.") {
+		t.Errorf("without pending namespaces: %q", got)
+	}
+	// A failed pending call rejects; without ExecutePending it is unknown.
+	failing := ExecuteOptions{PendingNamespaces: []string{"mcp__docs"}, ExecutePending: func(context.Context, string, json.RawMessage) (any, error) {
+		return nil, errors.New("mcp__docs failed to connect")
+	}}
+	failed := exec(t, s, "await tools.mcp__docs__search({});", failing)
+	if got := errorMessage(failed); got != "mcp__docs failed to connect" || len(failed.Calls) != 1 || failed.Calls[0].Status != CallError {
+		t.Errorf("failed pending call: %q %+v", got, failed.Calls)
+	}
+	if got := errorMessage(exec(t, s, "await tools.mcp__docs__search({});", ExecuteOptions{PendingNamespaces: []string{"mcp__docs"}})); got != `Unknown tool "mcp__docs__search"` {
+		t.Errorf("without ExecutePending: %q", got)
 	}
 }
 
@@ -793,9 +948,9 @@ func TestBrokenBridge(t *testing.T) {
 }
 
 func TestPreludeIsPis(t *testing.T) {
-	// FNV-1a of pi v1.2.0's PRELUDE_SOURCE, computed by pi's own function.
-	if preludeHash != "8c6c9242" {
-		t.Fatalf("prelude hash %s: the embedded prelude differs from pi v1.2.0's", preludeHash)
+	// FNV-1a of PRELUDE_SOURCE at pi bd6ea5c9, computed by pi's own function.
+	if preludeHash != "2b8d5cf1" {
+		t.Fatalf("prelude hash %s: the embedded prelude differs from pi's", preludeHash)
 	}
 	// The limits are inlined in the prelude; the Go constants must match them.
 	for _, want := range []string{
@@ -807,7 +962,7 @@ func TestPreludeIsPis(t *testing.T) {
 			t.Errorf("prelude lacks %q", want)
 		}
 	}
-	if !bytes.HasPrefix([]byte(preludeSource), []byte("(function (bridge, toolsJson, globalsJson, storeJson) {")) {
+	if !bytes.HasPrefix([]byte(preludeSource), []byte("(function (bridge, toolsJson, globalsJson, storeJson, pendingJson) {")) {
 		t.Error("unexpected prelude head")
 	}
 }

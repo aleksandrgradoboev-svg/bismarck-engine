@@ -7,13 +7,13 @@ import (
 )
 
 // preludeSource is evaluated inside the VM before the script. It is pi
-// v1.2.0's PRELUDE_SOURCE (packages/codemode/src/runtime/prelude-source.ts)
+// PRELUDE_SOURCE at bd6ea5c9 (packages/codemode/src/runtime/prelude-source.ts)
 // with its constants substituted, byte for byte: TestPreludeIsPis pins its
 // hash, which is also part of the deterministic fingerprint, so a replayed
 // pi run and a run here agree on what the script observes.
 //
-// It evaluates to `(bridge, toolsJson, globalsJson, storeJson) => { settle,
-// run, stalled }`; see the source for the bridge protocol.
+// It evaluates to `(bridge, toolsJson, globalsJson, storeJson, pendingJson)
+// => { settle, run, stalled }`; see the source for the bridge protocol.
 //
 //go:embed prelude.js
 var preludeSource string

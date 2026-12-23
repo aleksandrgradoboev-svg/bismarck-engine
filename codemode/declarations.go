@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -128,6 +127,109 @@ func RenderToolOutputType(schema json.RawMessage) string {
 	return "unknown"
 }
 
+// DescribeToolOutput is what a call of tool name resolves to, in one line; ok
+// is false for a string (a tool's text output, which hosts tell the model is
+// the default). It is the field names of an object
+// (`{ output, exit_code, full_output_path? }`, with object-typed fields one
+// level deep and the values of const fields), the field names of each object in
+// a union, the rendered type when it fits on one line, or a pointer to api()
+// for anything longer: the full type of a large schema would otherwise be sent
+// with every request (pi #11501).
+func DescribeToolOutput(name string, schema json.RawMessage) (line string, ok bool) {
+	t := RenderToolOutputType(schema)
+	if t == "string" {
+		return "", false
+	}
+	if root, parsed := parseOrdered(schema); parsed {
+		fields, described := describeFields(root, root, 1)
+		if !described {
+			fields, described = describeUnionFields(root, root)
+		}
+		if described {
+			return "`" + fields + "`", true
+		}
+	}
+	if !strings.Contains(t, "\n") {
+		return "`" + t + "`", true
+	}
+	return "a value; `await api(" + stringify(name) + ")` shows its type", true
+}
+
+// describeFields is the field names of an object schema,
+// `{ output, exit_code, full_output_path? }`, with the fields of object-typed
+// fields depth levels deep, `{ content, structuredContent?: { results } }`, and
+// the value of const fields, `{ action: "start", id }`. ok is false for other
+// schemas. Local $refs resolve against root.
+func describeFields(schema, root any, depth int) (fields string, ok bool) {
+	object, _ := followRef(schema, root).(*schemaObject)
+	properties, hasProperties := object.get("properties").(*schemaObject)
+	if object.get("type") != "object" || !hasProperties {
+		return "", false
+	}
+	required := stringSet(object.get("required"))
+	described := make([]string, len(properties.keys))
+	for i, name := range properties.keys {
+		text := name
+		if !required[name] {
+			text += "?"
+		}
+		field, _ := followRef(properties.values[name], root).(*schemaObject)
+		if field.has("const") {
+			text += ": " + stringifyOrdered(field.get("const"))
+		} else if depth > 0 {
+			if nested, ok := describeFields(field, root, depth-1); ok {
+				text += ": " + nested
+			}
+		}
+		described[i] = text
+	}
+	return "{ " + strings.Join(described, ", ") + " }", true
+}
+
+// describeUnionFields is the field names of each variant of an anyOf or oneOf
+// whose variants are all objects, joined by "|".
+func describeUnionFields(schema, root any) (fields string, ok bool) {
+	object, _ := followRef(schema, root).(*schemaObject)
+	list := object.get("anyOf")
+	if list == nil {
+		list = object.get("oneOf")
+	}
+	variants, _ := list.([]any)
+	if len(variants) == 0 {
+		return "", false
+	}
+	described := make([]string, len(variants))
+	for i, variant := range variants {
+		if described[i], ok = describeFields(variant, root, 0); !ok {
+			return "", false
+		}
+	}
+	return strings.Join(described, " | "), true
+}
+
+// followRef is the subschema the local $ref chain of schema names in root, so
+// MCP output schemas that put their models in $defs still show field names.
+// Remote, missing and cyclic references stop at the schema holding them.
+func followRef(schema, root any) any {
+	seen := map[*schemaObject]bool{}
+	for {
+		object, ok := schema.(*schemaObject)
+		if !ok || seen[object] {
+			return schema
+		}
+		ref, ok := object.get("$ref").(string)
+		if !ok {
+			return schema
+		}
+		target, ok := resolveOrderedRef(ref, root)
+		if !ok {
+			return schema
+		}
+		seen[object] = true
+		schema = target
+	}
+}
+
 func renderGlobal(head string, g Tool, ind string) string {
 	if g.Signature != "" {
 		return docComment(g.Description, ind) + ind + head + g.Signature + ";"
@@ -221,21 +323,15 @@ func SchemaToType(schema any, maxChars int) string {
 	return "unknown"
 }
 
+// resolveRef is the subschema a local $ref names in root, both as jstext.Parse
+// returns them.
 func resolveRef(ref string, root any) (any, bool) {
-	if ref != "#" && !strings.HasPrefix(ref, "#/") {
+	segments, ok := refSegments(ref)
+	if !ok {
 		return nil, false
 	}
 	current := root
-	rest := strings.TrimPrefix(strings.TrimPrefix(ref, "#"), "/")
-	for _, segment := range strings.Split(rest, "/") {
-		if segment == "" {
-			continue
-		}
-		key, err := url.PathUnescape(segment)
-		if err != nil {
-			return nil, false
-		}
-		key = strings.ReplaceAll(strings.ReplaceAll(key, "~1", "/"), "~0", "~")
+	for _, key := range segments {
 		obj, ok := current.(map[string]any)
 		if !ok {
 			return nil, false
