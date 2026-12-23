@@ -64,12 +64,14 @@ type StdioTransport struct {
 	// pipes after it exits.
 	processExited chan struct{}
 	exited        chan struct{}
+	// closeEmitted is closed once the OnClose listeners have run after exited.
+	closeEmitted chan struct{}
 }
 
 // NewStdioTransport returns a transport that starts opts.Command on Start.
 func NewStdioTransport(opts StdioTransportOptions) *StdioTransport {
 	opts.Args = append([]string(nil), opts.Args...)
-	t := &StdioTransport{opts: opts, processExited: make(chan struct{}), exited: make(chan struct{})}
+	t := &StdioTransport{opts: opts, processExited: make(chan struct{}), exited: make(chan struct{}), closeEmitted: make(chan struct{})}
 	t.lines = newLineReader(opts.MaxMessageBytes, opts.MaxStderrBytes, opts.OnStderr, t.emitMessage, t.emitError)
 	return t
 }
@@ -163,8 +165,10 @@ func (t *StdioTransport) Start(context.Context) error {
 		if !closed && useProcessGroups {
 			killProcessTree(cmd, false)
 		}
+		// Before the listeners, which may call Close.
 		close(t.exited)
 		t.emitClose()
+		close(t.closeEmitted)
 	}()
 	return nil
 }
@@ -256,6 +260,10 @@ func (t *StdioTransport) Close() error {
 	}
 	// Children of the server that ignored stdin closing would otherwise outlive it.
 	killLeftovers(cmd)
+	// As in pi and the other transports, the OnClose listeners have run when
+	// the Close that ends the server returns. A Close they make themselves
+	// returns above.
+	<-t.closeEmitted
 	return nil
 }
 
