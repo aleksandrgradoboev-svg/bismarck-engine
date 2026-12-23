@@ -20,12 +20,15 @@ func labTool(name string) coding.ToolDefinition {
 	return coding.ToolDefinition{Tool: okTool(name), Exposure: coding.ToolExposureCodemode, Namespace: &lab}
 }
 
+// rowsOf are the script's calls, sorted: calls made at the same time start in
+// any order.
 func rowsOf(t *testing.T, m *ai.ToolResultMessage) string {
 	t.Helper()
 	var rows []string
 	for _, c := range details(t, m).Calls {
 		rows = append(rows, c.Name+":"+string(c.Status))
 	}
+	slices.Sort(rows)
 	return strings.Join(rows, " ")
 }
 
@@ -55,7 +58,6 @@ func TestCallWaitsForAPendingNamespace(t *testing.T) {
 	if got := resultText(t, result); got != "lab__echo" {
 		t.Fatalf("got %s", got)
 	}
-	// The waiting call shows from the start.
 	if got := rowsOf(t, result); got != "lab__echo:ok open_lab:ok" {
 		t.Fatalf("calls %s", got)
 	}
@@ -96,7 +98,9 @@ func TestCallToAToolThatDoesNotCome(t *testing.T) {
 			if got := rowsOf(t, result); got != "lab__nope:error open_lab:ok" {
 				t.Fatalf("calls %s", got)
 			}
-			if got := details(t, result).Calls[0].Error; !strings.HasPrefix(got, `Tool "lab__nope" is not available: `) {
+			calls := details(t, result).Calls
+			i := slices.IndexFunc(calls, func(c NestedCall) bool { return c.Name == "lab__nope" })
+			if got := calls[i].Error; !strings.HasPrefix(got, `Tool "lab__nope" is not available: `) {
 				t.Fatalf("row error %q", got)
 			}
 		})
