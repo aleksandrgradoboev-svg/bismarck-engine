@@ -702,11 +702,17 @@ func TestOutputAtItemLimitIsLinear(t *testing.T) {
 		return elapsed
 	}
 	// The growth, not the time, which depends on the machine: linear work
-	// takes 8 times as long, quadratic work 64 times.
-	eighth, whole := run(12_500), run(100_000)
-	t.Logf("12,500 items: %v, 100,000 items: %v", eighth, whole)
-	if whole > 12*eighth {
-		t.Fatalf("12,500 items took %v, 100,000 items %v", eighth, whole)
+	// takes 8 times as long, quadratic work 64 times. A busy machine can slow
+	// one of the two runs, so only growth seen every time counts.
+	for attempt := 1; ; attempt++ {
+		eighth, whole := run(12_500), run(100_000)
+		t.Logf("12,500 items: %v, 100,000 items: %v", eighth, whole)
+		if whole <= 12*eighth {
+			return
+		}
+		if attempt == 3 {
+			t.Fatalf("12,500 items took %v, 100,000 items %v", eighth, whole)
+		}
 	}
 }
 
