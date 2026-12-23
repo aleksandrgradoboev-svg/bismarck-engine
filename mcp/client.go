@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
+	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -14,6 +18,24 @@ import (
 const DefaultRequestTimeout = 30 * time.Second
 
 const maxListPages = 1_000
+
+const (
+	// discoverAfterInitializeTimeout bounds server/discover after a rejected
+	// initialize. The server already answered once, so a stateless server
+	// answers quickly; a legacy server that ignores the request must not hold
+	// up the error.
+	discoverAfterInitializeTimeout = 10 * time.Second
+	// maxInputRounds is the rounds of input a server may ask for before one
+	// request completes. Servers may ask again until they have what they need;
+	// this bounds a server that never does.
+	maxInputRounds = 16
+)
+
+// mayAskForInput: the methods whose results may ask for input in MCP
+// 2026-07-28 (multi round-trip requests).
+func mayAskForInput(method string) bool {
+	return method == "tools/call" || method == "resources/read" || method == "prompts/get"
+}
 
 // ClientState is the connection's lifecycle state.
 type ClientState string
@@ -35,15 +57,31 @@ type RequestHandler func(ctx context.Context, params json.RawMessage) (any, erro
 type ClientOptions struct {
 	Implementation
 	Capabilities ClientCapabilities
-	// ProtocolVersion is the version to ask for; empty means
-	// LatestProtocolVersion.
+	// ProtocolVersion is the version the initialize handshake asks for; empty
+	// means LatestProtocolVersion.
 	ProtocolVersion string
+	// Protocol is how the protocol is picked; empty means ProtocolAuto.
+	Protocol ProtocolMode
+	// LogLevel: servers on the stateless revision send log messages
+	// (notifications/message) only for requests that name a level, so every
+	// such request names this one. Empty, they send none.
+	LogLevel LoggingLevel
 	// RequestTimeout bounds each request. Zero means DefaultRequestTimeout; a
 	// negative value means no timeout.
 	RequestTimeout time.Duration
+	// ConnectTimeout bounds the request that opens the connection (initialize
+	// or server/discover). Zero means RequestTimeout; a negative value means no
+	// timeout.
+	ConnectTimeout time.Duration
 	// Roots answers roots/list. Nil offers no roots.
 	Roots func(ctx context.Context) ([]Root, error)
 }
+
+// ExtensionResultHandler answers a result whose resultType an MCP extension
+// defines (upload_required, say) and returns the requestState to send the
+// request again with. result is the whole result as the server sent it,
+// unchecked. An error fails the request without sending it again.
+type ExtensionResultHandler func(ctx context.Context, result json.RawMessage) (requestState string, err error)
 
 // RequestOptions are per-request settings (pi McpRequestOptions; the signal is
 // the context passed with the request).
@@ -53,6 +91,66 @@ type RequestOptions struct {
 	Timeout time.Duration
 	// OnProgress asks the server for progress notifications and receives them.
 	OnProgress func(ProgressNotification)
+	// OnExtensionResult answers results of extension result types on the
+	// stateless revision; without it they fail the request.
+	OnExtensionResult ExtensionResultHandler
+}
+
+// InitializeRejectedError: Connect failed after the server rejected
+// initialize, and server/discover on the same connection failed too. Some
+// stdio servers that only speak the stateless revision exit after rejecting
+// initialize, or refuse it on a process that saw initialize; a new process
+// connected with ProtocolStateless may still work.
+type InitializeRejectedError struct {
+	Msg string
+	// Rejection is the server's answer to initialize; Unwrap returns it.
+	Rejection error
+	// DiscoverError is why server/discover failed.
+	DiscoverError error
+}
+
+func (e *InitializeRejectedError) Error() string { return e.Msg }
+
+// Unwrap returns the server's answer to initialize.
+func (e *InitializeRejectedError) Unwrap() error { return e.Rejection }
+
+// errStatelessInitialize: initialize was answered with the stateless revision,
+// which has no handshake.
+var errStatelessInitialize = errors.New("MCP server answered initialize with the stateless protocol revision")
+
+// Subscription is an open subscriptions/listen stream of a server on the
+// stateless revision (pi McpSubscription).
+type Subscription struct {
+	// Notifications are the notification types the server agreed to send.
+	Notifications SubscriptionFilter
+
+	cancel context.CancelFunc
+	done   chan struct{}
+	err    error
+}
+
+// Done is closed when the subscription ends.
+func (s *Subscription) Done() <-chan struct{} { return s.done }
+
+// Err is nil while the subscription is open, and after the server ended it, it
+// was closed, or its context was cancelled; otherwise it says how the
+// connection or the stream failed.
+func (s *Subscription) Err() error {
+	select {
+	case <-s.done:
+		return s.err
+	default:
+		return nil
+	}
+}
+
+// Close ends the subscription.
+func (s *Subscription) Close() { s.cancel() }
+
+// listenRequest is an open subscriptions/listen request.
+type listenRequest struct {
+	acknowledged  chan SubscriptionFilter
+	endedByServer bool // guarded by Client.mu
 }
 
 type result struct {
@@ -88,15 +186,23 @@ type Client struct {
 	serverCaps      *ServerCapabilities
 	instructions    string
 	protocolVersion string
-	pending         map[string]*pendingRequest
-	progress        map[string]string // progress token key -> request key
-	incoming        map[string]context.CancelFunc
-	handlers        map[string]handlerEntry
-	notification    map[string]map[int]func(json.RawMessage)
-	onError         map[int]func(error)
-	onClose         map[int]func()
-	nextListenerID  int
-	disposers       []func()
+	// stateless: the connection speaks the stateless revision, and every
+	// request carries statelessMeta.
+	stateless bool
+	// toolHeaders are the Mcp-Param-* bindings of the tools last listed, for
+	// servers on the stateless revision.
+	toolHeaders map[string][]toolHeaderBinding
+	// subscriptions are the open subscriptions/listen requests by request key.
+	subscriptions  map[string]*listenRequest
+	pending        map[string]*pendingRequest
+	progress       map[string]string // progress token key -> request key
+	incoming       map[string]context.CancelFunc
+	handlers       map[string]handlerEntry
+	notification   map[string]map[int]func(json.RawMessage)
+	onError        map[int]func(error)
+	onClose        map[int]func()
+	nextListenerID int
+	disposers      []func()
 }
 
 // NewClient returns an idle client.
@@ -105,6 +211,7 @@ func NewClient(opts ClientOptions) *Client {
 		opts:          opts,
 		state:         StateIdle,
 		nextRequestID: 1,
+		subscriptions: map[string]*listenRequest{},
 		pending:       map[string]*pendingRequest{},
 		progress:      map[string]string{},
 		incoming:      map[string]context.CancelFunc{},
@@ -149,8 +256,10 @@ func (c *Client) Instructions() string { c.mu.Lock(); defer c.mu.Unlock(); retur
 // ProtocolVersion is the negotiated protocol version, once connected.
 func (c *Client) ProtocolVersion() string { c.mu.Lock(); defer c.mu.Unlock(); return c.protocolVersion }
 
-// Connect starts the transport and runs the initialize handshake. On failure
-// the client is closed.
+// Connect starts the transport and opens the connection as
+// ClientOptions.Protocol says. It returns what the server reported about
+// itself; for servers on the stateless revision, a result in the shape of
+// initialize built from server/discover. On failure the client is closed.
 func (c *Client) Connect(ctx context.Context, transport Transport) (*InitializeResult, error) {
 	c.mu.Lock()
 	if c.state != StateIdle {
@@ -169,38 +278,146 @@ func (c *Client) Connect(ctx context.Context, transport Transport) (*InitializeR
 	}
 	c.mu.Unlock()
 
-	res, err := c.initialize(ctx, transport)
+	res, err := c.open(ctx, transport)
 	if err != nil {
 		_ = c.Close()
 		return nil, err
 	}
+	// The server may have gone right after its answer: a closed client stays
+	// closed.
+	c.mu.Lock()
+	connected := c.state == StateConnecting
+	if connected {
+		c.state = StateConnected
+	}
+	c.mu.Unlock()
+	if !connected {
+		_ = c.Close()
+		return nil, &ConnectionClosedError{}
+	}
 	return res, nil
 }
 
-func (c *Client) initialize(ctx context.Context, transport Transport) (*InitializeResult, error) {
+func (c *Client) open(ctx context.Context, transport Transport) (*InitializeResult, error) {
 	if err := transport.Start(ctx); err != nil {
 		return nil, err
 	}
+	if c.opts.Protocol == ProtocolStateless {
+		return c.discover(ctx, transport, c.connectTimeout())
+	}
+	return c.initializeOrDiscover(ctx, transport)
+}
+
+// requestTimeout and connectTimeout resolve the options; a negative value is
+// no timeout.
+func (c *Client) requestTimeout() time.Duration {
+	if c.opts.RequestTimeout != 0 {
+		return c.opts.RequestTimeout
+	}
+	return DefaultRequestTimeout
+}
+
+func (c *Client) connectTimeout() time.Duration {
+	if c.opts.ConnectTimeout != 0 {
+		return c.opts.ConnectTimeout
+	}
+	return c.requestTimeout()
+}
+
+// initializeRejection is what a failed initialize tells about the server.
+// Servers that only speak the stateless revision reject it with a JSON-RPC
+// error, over HTTP with a 400. stateless: the error has a code only that
+// revision uses. rejected is false for failures that are no answer (timeouts,
+// closed connections, authorization).
+func initializeRejection(err error) (rejected, stateless bool) {
+	if errors.Is(err, errStatelessInitialize) {
+		return true, true
+	}
+	var rpcErr *Error
+	if errors.As(err, &rpcErr) {
+		return true, slices.Contains(statelessErrorCodes, rpcErr.Code)
+	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) && httpErr.Status == http.StatusBadRequest {
+		inBody := jsonRPCErrorIn(httpErr.Body)
+		return true, inBody != nil && slices.Contains(statelessErrorCodes, inBody.Code)
+	}
+	return false, false
+}
+
+// isConnectionLost: the connection closed under a request, or the stdio server
+// was gone when written to.
+func isConnectionLost(err error) bool {
+	var closed *ConnectionClosedError
+	return errors.As(err, &closed) || errors.Is(err, os.ErrClosed) || isBrokenPipe(err)
+}
+
+// initializeOrDiscover sends initialize first, so servers of every earlier
+// revision see what they always saw. Only a server that rejects it is asked
+// with server/discover. When that fails too, the error is an
+// *InitializeRejectedError with the rejection's message, or with the message
+// of server/discover when the rejection proved a stateless server that is
+// still there. Such a server failing server/discover without answering it
+// (sign-in required, say) fails with that error.
+func (c *Client) initializeOrDiscover(ctx context.Context, transport Transport) (*InitializeResult, error) {
+	res, err := c.initialize(ctx, transport)
+	if err == nil {
+		return res, nil
+	}
+	rejected, stateless := initializeRejection(err)
+	if !rejected {
+		return nil, err
+	}
+	timeout := c.connectTimeout()
+	if !stateless && (timeout < 0 || timeout > discoverAfterInitializeTimeout) {
+		timeout = discoverAfterInitializeTimeout
+	}
+	res, discoverErr := c.discover(ctx, transport, timeout)
+	if discoverErr == nil {
+		return res, nil
+	}
+	var answer *Error
+	answered := errors.As(discoverErr, &answer)
+	if stateless && !answered && !isConnectionLost(discoverErr) {
+		return nil, discoverErr
+	}
+	message := err.Error()
+	if stateless && answered {
+		message = discoverErr.Error()
+	}
+	return nil, &InitializeRejectedError{Msg: message, Rejection: err, DiscoverError: discoverErr}
+}
+
+// clientCapabilities are the declared capabilities, with roots when the client
+// answers roots/list.
+func (c *Client) clientCapabilities() ClientCapabilities {
 	caps := c.opts.Capabilities
 	if c.opts.Roots != nil && caps.Roots == nil {
 		caps.Roots = &RootsCapability{}
 	}
+	return caps
+}
+
+func (c *Client) initialize(ctx context.Context, transport Transport) (*InitializeResult, error) {
 	version := c.opts.ProtocolVersion
 	if version == "" {
 		version = LatestProtocolVersion
 	}
 	params := map[string]any{
 		"protocolVersion": version,
-		"capabilities":    caps,
+		"capabilities":    c.clientCapabilities(),
 		"clientInfo":      c.opts.Implementation,
 	}
-	raw, err := c.requestInternal(ctx, "initialize", params, nil, true)
+	raw, err := c.requestInternal(ctx, "initialize", params, &RequestOptions{Timeout: c.connectTimeout()}, requestSend{allowConnecting: true})
 	if err != nil {
 		return nil, err
 	}
 	res, err := validateInitializeResult(raw)
 	if err != nil {
 		return nil, err
+	}
+	if res.ProtocolVersion == StatelessProtocolVersion {
+		return nil, errStatelessInitialize
 	}
 	if !slices.Contains(SupportedProtocolVersions, res.ProtocolVersion) {
 		return nil, fmt.Errorf("MCP server selected unsupported protocol version %s", res.ProtocolVersion)
@@ -217,17 +434,131 @@ func (c *Client) initialize(ctx context.Context, transport Transport) (*Initiali
 	if err := c.notifyInternal(ctx, "notifications/initialized", nil, true); err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	c.state = StateConnected
-	c.mu.Unlock()
 	return res, nil
 }
+
+// discover speaks the stateless revision: no handshake, server/discover tells
+// what the server offers.
+func (c *Client) discover(ctx context.Context, transport Transport, timeout time.Duration) (*InitializeResult, error) {
+	c.mu.Lock()
+	c.stateless = true
+	c.mu.Unlock()
+	if setter, ok := transport.(ProtocolVersionSetter); ok {
+		setter.SetProtocolVersion(StatelessProtocolVersion)
+	}
+	raw, err := c.requestInternal(ctx, "server/discover", nil, &RequestOptions{Timeout: timeout}, requestSend{allowConnecting: true})
+	if err != nil {
+		return nil, err
+	}
+	res, err := validateDiscoverResult(raw)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(res.SupportedVersions, StatelessProtocolVersion) {
+		return nil, fmt.Errorf("MCP server supports none of this client's protocol versions: %s", strings.Join(res.SupportedVersions, ","))
+	}
+	c.mu.Lock()
+	c.protocolVersion = StatelessProtocolVersion
+	c.serverInfo = res.serverInfo
+	c.serverCaps = &res.Capabilities
+	c.instructions = res.Instructions
+	c.mu.Unlock()
+	result := &InitializeResult{ProtocolVersion: StatelessProtocolVersion, Capabilities: res.Capabilities, Instructions: res.Instructions}
+	if res.serverInfo != nil {
+		result.ServerInfo = *res.serverInfo
+	}
+	return result, nil
+}
+
+func (c *Client) isStateless() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.stateless }
 
 // Request sends a request and waits for its result. ctx cancels it: the
 // server is told with notifications/cancelled, as is a request that times out
 // (initialize excepted, which the spec forbids cancelling).
+//
+// On the stateless revision, a result that asks for input is answered with the
+// handlers of the input requests' methods, and one of an extension result type
+// with OnExtensionResult; the request is sent again with the answers until it
+// completes. Every attempt is a new JSON-RPC request with its own timeout.
 func (c *Client) Request(ctx context.Context, method string, params any, opts *RequestOptions) (json.RawMessage, error) {
-	return c.requestInternal(ctx, method, params, opts, false)
+	return c.requestConnected(ctx, method, params, opts, nil)
+}
+
+func (c *Client) requestConnected(ctx context.Context, method string, params any, opts *RequestOptions, headers map[string]string) (json.RawMessage, error) {
+	if !c.isStateless() {
+		return c.requestInternal(ctx, method, params, opts, requestSend{})
+	}
+	base, err := paramFields(params)
+	if err != nil {
+		return nil, err
+	}
+	var input rawMessage
+	for round := 1; ; round++ {
+		attempt := maps.Clone(base)
+		maps.Copy(attempt, input)
+		raw, err := c.requestInternal(ctx, method, attempt, opts, requestSend{headers: headers})
+		if err != nil {
+			return nil, err
+		}
+		res, err := readStatelessResult(method, raw)
+		if err != nil {
+			return nil, err
+		}
+		if res.kind == resultComplete {
+			return raw, nil
+		}
+		if round >= maxInputRounds {
+			return nil, fmt.Errorf("MCP %s still asks for input after %d rounds", method, maxInputRounds)
+		}
+		if input, err = c.answerResult(ctx, method, raw, res, opts); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// answerResult is the params that answer a result asking for more, which the
+// request is sent again with.
+func (c *Client) answerResult(ctx context.Context, method string, raw json.RawMessage, res statelessResult, opts *RequestOptions) (rawMessage, error) {
+	if res.kind == resultExtension {
+		if opts == nil || opts.OnExtensionResult == nil {
+			return nil, unsupportedResultType(method, res.resultType)
+		}
+		state, err := opts.OnExtensionResult(ctx, raw)
+		if err != nil {
+			return nil, err
+		}
+		data, err := marshalNoEscape(state)
+		return rawMessage{"requestState": data}, err
+	}
+	if !mayAskForInput(method) {
+		return nil, fmt.Errorf("MCP %s result asks for input, which it may not", method)
+	}
+	responses := map[string]any{}
+	for _, request := range res.inputRequests {
+		c.mu.Lock()
+		entry, ok := c.handlers[request.method]
+		c.mu.Unlock()
+		if !ok {
+			return nil, fmt.Errorf("MCP server asked for input this client does not provide: %s", request.method)
+		}
+		value, err := entry.handler(ctx, request.params)
+		if err != nil {
+			return nil, err
+		}
+		if value == nil {
+			value = map[string]any{}
+		}
+		responses[request.key] = value
+	}
+	data, err := marshalNoEscape(responses)
+	if err != nil {
+		return nil, err
+	}
+	input := rawMessage{"inputResponses": data}
+	if len(res.requestState) > 0 {
+		input["requestState"] = res.requestState
+	}
+	return input, nil
 }
 
 // Notify sends a notification.
@@ -235,8 +566,10 @@ func (c *Client) Notify(ctx context.Context, method string, params any) error {
 	return c.notifyInternal(ctx, method, params, false)
 }
 
-// SetRequestHandler answers requests of method from the server; the returned
-// function removes the handler if it is still the current one.
+// SetRequestHandler answers requests of method from the server: requests a
+// legacy server sends, and the input requests of the same method that results
+// of the stateless revision ask for (roots/list, say). The returned function
+// removes the handler if it is still the current one.
 func (c *Client) SetRequestHandler(method string, handler RequestHandler) func() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -293,13 +626,20 @@ func (c *Client) OnClose(listener func()) func() {
 	return func() { c.mu.Lock(); delete(c.onClose, id); c.mu.Unlock() }
 }
 
-// Ping checks the connection.
+// Ping checks that the server answers: ping, or server/discover on the
+// stateless revision, which has no ping.
 func (c *Client) Ping(ctx context.Context, opts *RequestOptions) error {
-	_, err := c.Request(ctx, "ping", nil, opts)
+	method := "ping"
+	if c.isStateless() {
+		method = "server/discover"
+	}
+	_, err := c.Request(ctx, method, nil, opts)
 	return err
 }
 
-// ListTools returns every tool, following nextCursor through all pages.
+// ListTools returns every tool, following nextCursor through all pages. On
+// the stateless revision over HTTP, tools whose x-mcp-header annotations are
+// invalid are left out and reported to OnError listeners.
 func (c *Client) ListTools(ctx context.Context, opts *RequestOptions) ([]Tool, error) {
 	items, err := c.listAll(ctx, "tools/list", "tools", isTool, opts)
 	if err != nil {
@@ -313,7 +653,30 @@ func (c *Client) ListTools(ctx context.Context, opts *RequestOptions) ([]Tool, e
 		}
 		tools = append(tools, tool)
 	}
-	return tools, nil
+	c.mu.Lock()
+	_, sendsHeaders := c.transport.(HeaderSender)
+	mirror := c.stateless && sendsHeaders
+	c.mu.Unlock()
+	if !mirror {
+		return tools, nil
+	}
+	kept := make([]Tool, 0, len(tools))
+	headers := map[string][]toolHeaderBinding{}
+	for _, tool := range tools {
+		bindings, problem := toolHeaderBindings(tool.InputSchema)
+		if problem != "" {
+			c.emitError(fmt.Errorf("Excluded MCP tool \"%s\": %s", tool.Name, problem))
+			continue
+		}
+		if len(bindings) > 0 {
+			headers[tool.Name] = bindings
+		}
+		kept = append(kept, tool)
+	}
+	c.mu.Lock()
+	c.toolHeaders = headers
+	c.mu.Unlock()
+	return kept, nil
 }
 
 // ListResources returns every resource, following nextCursor through all
@@ -371,17 +734,86 @@ func (c *Client) ReadResource(ctx context.Context, uri string, opts *RequestOpti
 	return validateReadResourceResult(raw)
 }
 
-// CallTool calls a tool. args nil sends no arguments.
+// CallTool calls a tool. args nil sends no arguments. On the stateless
+// revision, arguments the tool marks with x-mcp-header go into Mcp-Param-*
+// headers too; when the server reports that they do not match, the tools are
+// listed again for their current annotations and the call is sent once more.
 func (c *Client) CallTool(ctx context.Context, name string, args map[string]any, opts *RequestOptions) (*CallToolResult, error) {
 	params := map[string]any{"name": name}
+	var arguments json.RawMessage
 	if args != nil {
-		params["arguments"] = args
+		data, err := marshalNoEscape(args)
+		if err != nil {
+			return nil, err
+		}
+		arguments = data
+		params["arguments"] = arguments
 	}
-	raw, err := c.Request(ctx, "tools/call", params, opts)
-	if err != nil {
+	call := func() (*CallToolResult, error) {
+		c.mu.Lock()
+		bindings, ok := c.toolHeaders[name]
+		c.mu.Unlock()
+		var headers map[string]string
+		if ok {
+			headers = toolParamHeaders(bindings, arguments)
+		}
+		raw, err := c.requestConnected(ctx, "tools/call", params, opts, headers)
+		if err != nil {
+			return nil, err
+		}
+		return validateCallToolResult(raw)
+	}
+	res, err := call()
+	var rpcErr *Error
+	if err == nil || !c.isStateless() || !errors.As(err, &rpcErr) || rpcErr.Code != CodeHeaderMismatch {
+		return res, err
+	}
+	if _, err := c.ListTools(ctx, nil); err != nil {
 		return nil, err
 	}
-	return validateCallToolResult(raw)
+	return call()
+}
+
+// Listen opens a subscriptions/listen stream of a server on the stateless
+// revision, which delivers the notifications filter names to OnNotification
+// listeners. It returns once the server acknowledged the stream; cancelling
+// ctx ends it, also afterwards. Servers of earlier revisions send their
+// notifications without one.
+func (c *Client) Listen(ctx context.Context, filter SubscriptionFilter) (*Subscription, error) {
+	if !c.isStateless() {
+		return nil, errors.New("subscriptions/listen needs a server on the stateless revision")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	sub := &Subscription{cancel: cancel, done: make(chan struct{})}
+	listen := &listenRequest{acknowledged: make(chan SubscriptionFilter, 1)}
+	go func() {
+		defer cancel()
+		// The server ends a subscription with a result or
+		// notifications/cancelled; the client by aborting it.
+		_, err := c.requestInternal(ctx, "subscriptions/listen", map[string]any{"notifications": filter},
+			&RequestOptions{Timeout: -1}, requestSend{listen: listen})
+		c.mu.Lock()
+		ended := listen.endedByServer
+		c.mu.Unlock()
+		if !ended && ctx.Err() == nil {
+			sub.err = err
+		}
+		close(sub.done)
+	}()
+	select {
+	case sub.Notifications = <-listen.acknowledged:
+		return sub, nil
+	case <-sub.done:
+	}
+	select {
+	case sub.Notifications = <-listen.acknowledged: // acknowledged and ended at once
+		return sub, nil
+	default:
+	}
+	if sub.err != nil {
+		return nil, sub.err
+	}
+	return nil, errors.New("MCP subscription ended before the server acknowledged it")
 }
 
 // Close closes the connection; pending requests fail with
@@ -437,12 +869,21 @@ func (c *Client) listAll(ctx context.Context, method, key string, isItem func(ra
 	return nil, fmt.Errorf("MCP %s exceeded %d pages", method, maxListPages)
 }
 
-func (c *Client) requestInternal(ctx context.Context, method string, params any, opts *RequestOptions, allowConnecting bool) (json.RawMessage, error) {
+// requestSend is how requestInternal sends a request.
+type requestSend struct {
+	allowConnecting bool
+	// headers are HTTP headers for transports that send them.
+	headers map[string]string
+	// listen is set for a subscriptions/listen request.
+	listen *listenRequest
+}
+
+func (c *Client) requestInternal(ctx context.Context, method string, params any, opts *RequestOptions, send requestSend) (json.RawMessage, error) {
 	if opts == nil {
 		opts = &RequestOptions{}
 	}
 	c.mu.Lock()
-	transport, err := c.requireTransportLocked(allowConnecting)
+	transport, err := c.requireTransportLocked(send.allowConnecting)
 	if err != nil {
 		c.mu.Unlock()
 		return nil, err
@@ -454,17 +895,24 @@ func (c *Client) requestInternal(ctx context.Context, method string, params any,
 	id := NumberID(c.nextRequestID)
 	c.nextRequestID++
 	key := IDKey(id)
-	paramsRaw, err := buildParams(params, opts.OnProgress != nil, id)
+	meta := rawMessage{}
+	if c.stateless {
+		if meta, err = statelessMeta(c.opts.Implementation, c.clientCapabilities(), c.opts.LogLevel); err != nil {
+			c.mu.Unlock()
+			return nil, err
+		}
+	}
+	if opts.OnProgress != nil {
+		meta["progressToken"] = id
+	}
+	paramsRaw, err := buildParams(params, meta)
 	if err != nil {
 		c.mu.Unlock()
 		return nil, err
 	}
-	timeout := c.opts.RequestTimeout
+	timeout := c.requestTimeout()
 	if opts.Timeout != 0 {
 		timeout = opts.Timeout
-	}
-	if timeout == 0 {
-		timeout = DefaultRequestTimeout
 	}
 	sendCtx, cancelSend := context.WithCancel(context.Background())
 	entry := &pendingRequest{
@@ -480,12 +928,21 @@ func (c *Client) requestInternal(ctx context.Context, method string, params any,
 		c.progress[key] = key
 	}
 	c.pending[key] = entry
+	if send.listen != nil {
+		c.subscriptions[key] = send.listen
+	}
 	c.armTimeoutLocked(key, entry)
 	c.mu.Unlock()
 
 	msg := Message{JSONRPC: "2.0", ID: id, Method: method, Params: paramsRaw}
 	go func() {
-		if err := transport.Send(sendCtx, msg); err != nil {
+		var err error
+		if sender, ok := transport.(HeaderSender); ok && len(send.headers) > 0 {
+			err = sender.SendWithHeaders(sendCtx, msg, send.headers)
+		} else {
+			err = transport.Send(sendCtx, msg)
+		}
+		if err != nil {
 			c.cancelPending(key, err, false, "")
 		}
 	}()
@@ -504,37 +961,49 @@ func (c *Client) requestInternal(ctx context.Context, method string, params any,
 	}
 }
 
-// buildParams marshals params and, when progress is wanted, adds
-// _meta.progressToken (the request id), keeping any _meta already there.
-func buildParams(params any, withProgress bool, id json.RawMessage) (json.RawMessage, error) {
-	var raw json.RawMessage
-	if params != nil {
-		data, err := marshalNoEscape(params)
-		if err != nil {
-			return nil, err
+// buildParams marshals params and adds meta to its _meta, keeping the other
+// keys _meta has.
+func buildParams(params any, meta rawMessage) (json.RawMessage, error) {
+	if len(meta) == 0 {
+		if params == nil {
+			return nil, nil
 		}
-		raw = data
+		return marshalNoEscape(params)
 	}
-	if !withProgress {
-		return raw, nil
-	}
-	fields := map[string]json.RawMessage{}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &fields); err != nil {
-			return nil, err
-		}
-	}
-	meta := map[string]json.RawMessage{}
-	if isObject(fields["_meta"]) {
-		_ = json.Unmarshal(fields["_meta"], &meta)
-	}
-	meta["progressToken"] = id
-	metaRaw, err := json.Marshal(meta)
+	fields, err := paramFields(params)
 	if err != nil {
 		return nil, err
 	}
-	fields["_meta"] = metaRaw
-	return json.Marshal(fields)
+	merged := rawMessage{}
+	if isObject(fields["_meta"]) {
+		_ = json.Unmarshal(fields["_meta"], &merged)
+	}
+	maps.Copy(merged, meta)
+	data, err := marshalNoEscape(merged)
+	if err != nil {
+		return nil, err
+	}
+	fields["_meta"] = data
+	return marshalNoEscape(fields)
+}
+
+// paramFields are the fields of params in a new map; none for nil.
+func paramFields(params any) (rawMessage, error) {
+	fields := rawMessage{}
+	if params == nil {
+		return fields, nil
+	}
+	data, err := marshalNoEscape(params)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	if fields == nil { // a typed nil marshals to null
+		fields = rawMessage{}
+	}
+	return fields, nil
 }
 
 func (c *Client) notifyInternal(ctx context.Context, method string, params any, allowConnecting bool) error {
@@ -655,6 +1124,8 @@ func (c *Client) handleNotification(method string, params json.RawMessage) {
 		c.handleProgress(params)
 	case "notifications/cancelled":
 		c.handleCancelled(params)
+	case "notifications/subscriptions/acknowledged":
+		c.handleAcknowledged(params)
 	}
 	c.mu.Lock()
 	listeners := make([]func(json.RawMessage), 0, len(c.notification[method]))
@@ -691,6 +1162,8 @@ func (c *Client) handleProgress(params json.RawMessage) {
 	}
 }
 
+// handleCancelled: servers cancel requests they sent, and on the stateless
+// revision end subscriptions this way.
 func (c *Client) handleCancelled(params json.RawMessage) {
 	var fields rawMessage
 	if json.Unmarshal(params, &fields) != nil || !validID(fields["requestId"]) {
@@ -698,9 +1171,34 @@ func (c *Client) handleCancelled(params json.RawMessage) {
 	}
 	c.mu.Lock()
 	cancel := c.incoming[IDKey(fields["requestId"])]
+	key := ownRequestKey(fields["requestId"])
+	listen := c.subscriptions[key]
+	if listen != nil {
+		listen.endedByServer = true
+	}
 	c.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if listen != nil {
+		c.cancelPending(key, &ConnectionClosedError{Msg: "MCP subscription ended"}, false, "")
+	}
+}
+
+func (c *Client) handleAcknowledged(params json.RawMessage) {
+	id := subscriptionIDOf(params)
+	if !validID(id) {
+		return
+	}
+	c.mu.Lock()
+	listen := c.subscriptions[ownRequestKey(id)]
+	c.mu.Unlock()
+	if listen == nil {
+		return
+	}
+	select {
+	case listen.acknowledged <- readSubscriptionFilter(params):
+	default: // acknowledged before
 	}
 }
 
@@ -744,6 +1242,7 @@ func (c *Client) cancelPending(key string, err error, notifyServer bool, reason 
 
 func (c *Client) removePendingLocked(key string, entry *pendingRequest) {
 	delete(c.pending, key)
+	delete(c.subscriptions, key)
 	if entry.timer != nil {
 		entry.timer.Stop()
 	}

@@ -27,8 +27,18 @@ type Transport interface {
 	OnClose(func()) func()
 }
 
+// HeaderSender is implemented by transports whose messages are HTTP requests
+// (pi McpTransport.sendsHeaders): SendWithHeaders is Send with HTTP headers for
+// this message (Mcp-Param-* of MCP 2026-07-28). On that revision the client
+// then also leaves out tools whose x-mcp-header annotations are invalid.
+type HeaderSender interface {
+	SendWithHeaders(ctx context.Context, msg Message, headers map[string]string) error
+}
+
 // ProtocolVersionSetter is implemented by transports that need the negotiated
-// protocol version (Streamable HTTP sends it as a header).
+// protocol version (Streamable HTTP sends it as a header). It is also called
+// with StatelessProtocolVersion before the first request of the stateless
+// revision, which some transports carry differently (no session over HTTP).
 type ProtocolVersionSetter interface {
 	SetProtocolVersion(version string)
 }

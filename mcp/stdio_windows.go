@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"errors"
 	"os/exec"
 	"strconv"
 	"syscall"
@@ -29,3 +30,10 @@ func killProcessTree(cmd *exec.Cmd, _ bool) {
 // killLeftovers is a no-op on Windows: once the server has exited, taskkill
 // /T can no longer find its children by walking from it.
 func killLeftovers(*exec.Cmd) {}
+
+// isBrokenPipe reports a write to a pipe whose reader is gone (Node's EPIPE):
+// ERROR_BROKEN_PIPE, or ERROR_NO_DATA while the pipe is being closed.
+func isBrokenPipe(err error) bool {
+	const errorNoData = syscall.Errno(232)
+	return errors.Is(err, syscall.ERROR_BROKEN_PIPE) || errors.Is(err, errorNoData)
+}
