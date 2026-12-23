@@ -524,4 +524,5 @@ pi's returned arguments or whole error message (36,000 more generated cases were
 a difference); `internal/jsonschema/testdata/formats`, pi's formats and JavaScript's regular
 expressions. `ai/testdata/tuple-items` is gone, its cases are in tool-arguments.
 
-Not taken: pi-schema's builders and `Static` types (`ai`'s builders do this), `equal`, `validate`.
+Not taken: pi-schema's builders and `Static` types (`ai`'s builders do this; `6291b9bcc` only extends those
+types to TypeBox schemas), `equal`, `validate`.
