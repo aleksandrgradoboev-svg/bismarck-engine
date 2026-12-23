@@ -1206,7 +1206,10 @@ func (m *modelsImpl) checkProviderAuth(ctx context.Context, p Provider, credenti
 		return check, nil
 	}
 
-	resolution, err := resolveProviderAuth(ctx, p.ID(), p.Auth(), m.credentials, m.authContext, nil)
+	// Resolve with the credential read before. Reading it again could find an
+	// expired OAuth credential written meanwhile and refresh it, which checking
+	// auth must never do (pi 7df308e0b).
+	resolution, err := resolveApiKey(ctx, m.authContext, apiKey, p.ID(), credential)
 	if err != nil {
 		return nil, err
 	}
@@ -1551,11 +1554,11 @@ func (m *modelsImpl) Stream(ctx context.Context, model *Model, req Context, opts
 
 func (m *modelsImpl) stream(ctx context.Context, model *Model, transcript TranscriptContext, opts *ModelsStreamOptions) *AssistantMessageEventStream {
 	if err := AssertChatModel(model); err != nil {
-		return ErrorStream(model, err)
+		return setupErrorStream(ctx, model, err)
 	}
 	p := m.GetProvider(model.Provider)
 	if p == nil {
-		return ErrorStream(model, newModelsError(ErrProvider, "Unknown provider: "+model.Provider, nil))
+		return setupErrorStream(ctx, model, newModelsError(ErrProvider, "Unknown provider: "+model.Provider, nil))
 	}
 	var base *ProviderRequestOptions
 	var transforms ModelsRequestTransforms
@@ -1567,7 +1570,7 @@ func (m *modelsImpl) stream(ctx context.Context, model *Model, transcript Transc
 	}
 	requestModel, requestOptions, err := m.applyAuth(ctx, model, base, sessionID, transforms)
 	if err != nil {
-		return ErrorStream(model, err)
+		return setupErrorStream(ctx, model, err)
 	}
 	stream := StreamOptions{}
 	if opts != nil {
@@ -1596,11 +1599,11 @@ func (m *modelsImpl) StreamSimple(ctx context.Context, model *Model, req Context
 
 func (m *modelsImpl) streamSimple(ctx context.Context, model *Model, transcript TranscriptContext, opts *ModelsSimpleStreamOptions) *AssistantMessageEventStream {
 	if err := AssertChatModel(model); err != nil {
-		return ErrorStream(model, err)
+		return setupErrorStream(ctx, model, err)
 	}
 	p := m.GetProvider(model.Provider)
 	if p == nil {
-		return ErrorStream(model, newModelsError(ErrProvider, "Unknown provider: "+model.Provider, nil))
+		return setupErrorStream(ctx, model, newModelsError(ErrProvider, "Unknown provider: "+model.Provider, nil))
 	}
 	var base *ProviderRequestOptions
 	var transforms ModelsRequestTransforms
@@ -1612,7 +1615,7 @@ func (m *modelsImpl) streamSimple(ctx context.Context, model *Model, transcript 
 	}
 	requestModel, requestOptions, err := m.applyAuth(ctx, model, base, sessionID, transforms)
 	if err != nil {
-		return ErrorStream(model, err)
+		return setupErrorStream(ctx, model, err)
 	}
 	simple := SimpleStreamOptions{}
 	if opts != nil {
@@ -1638,12 +1641,12 @@ func (m *modelsImpl) StreamDeferred(ctx context.Context, model *Model, handle De
 
 func (m *modelsImpl) streamDeferred(ctx context.Context, model *Model, handle DeferredHandle, opts *ModelsDeferredFetchOptions) *AssistantMessageEventStream {
 	if err := AssertChatModel(model); err != nil {
-		return ErrorStream(model, err)
+		return setupErrorStream(ctx, model, err)
 	}
 	p := m.GetProvider(model.Provider)
 	fetcher, ok := p.(DeferredFetcher)
 	if !ok {
-		return ErrorStream(model, deferredUnsupported(p, model.Provider))
+		return setupErrorStream(ctx, model, deferredUnsupported(p, model.Provider))
 	}
 	var base *ProviderRequestOptions
 	var transforms ModelsRequestTransforms
@@ -1653,7 +1656,7 @@ func (m *modelsImpl) streamDeferred(ctx context.Context, model *Model, handle De
 	}
 	requestModel, requestOptions, err := m.applyAuth(ctx, model, base, "", transforms)
 	if err != nil {
-		return ErrorStream(model, err)
+		return setupErrorStream(ctx, model, err)
 	}
 	deferredOptions := DeferredFetchOptions{}
 	if opts != nil {

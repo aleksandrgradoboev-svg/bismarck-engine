@@ -33,7 +33,7 @@ const (
 	// definitions and tool_removal blocks in mid-conversation system messages
 	// (upstream 9e05370b2, inline since b271b0a5).
 	inlineToolsBeta         = "inline-tools-2026-09-15"
-	claudeCodeVersion       = "2.1.280"
+	claudeCodeVersion       = "2.1.322"
 	anthropicDefaultBaseURL = "https://api.anthropic.com"
 )
 
@@ -119,6 +119,16 @@ type AnthropicOptions struct {
 	ThinkingDisplay      string // summarized|omitted
 	InterleavedThinking  *bool
 	ToolChoice           any
+	// ClaudeCodeToolNames sends tools under Claude Code's names (bash as Bash,
+	// read as Read, ...) with an OAuth token (Claude Pro/Max), so the model sees
+	// those names. Tool calls in the reply are mapped back to the request's tool
+	// names. nil means true (upstream 4377bdf8c).
+	ClaudeCodeToolNames *bool
+}
+
+// claudeCodeToolNames reports whether a request uses Claude Code's tool names.
+func (o *AnthropicOptions) claudeCodeToolNames(oauth bool) bool {
+	return oauth && (o == nil || o.ClaudeCodeToolNames == nil || *o.ClaudeCodeToolNames)
 }
 
 // AnthropicCompat holds resolved Anthropic-messages compatibility flags.
@@ -162,6 +172,12 @@ type anthropicCompat struct {
 	// Default: false. It takes effect only together with
 	// supportsMidConvoSystemMessages.
 	supportsMidConvoToolChanges bool
+	// supportsMessageThreads reports whether the endpoint accepts the `thread`
+	// request field (pi AnthropicMessagesCompat.supportsMessageThreads, upstream
+	// a758f3ae4). Default: only Anthropic's own endpoint, since a gateway that
+	// drops unknown fields would turn a continue into a request without the
+	// earlier conversation.
+	supportsMessageThreads bool
 	// allowedFallbackModels are the catalog's permitted server-side fallback
 	// models: what the request's `fallbacks` field lists, what turns the fallback
 	// beta on, and where the local pricing used to cost a response one of them
@@ -213,6 +229,7 @@ func getAnthropicCompat(model *ai.Model) anthropicCompat {
 		sendSessionAffinityHeaders:      isOpenRouter,
 		supportsCacheControlOnTools:     true,
 		supportsTemperature:             true,
+		supportsMessageThreads:          strings.Contains(model.BaseURL, "api.anthropic.com"),
 	}
 	// pi's `?? (isOpenRouter ? "openrouter" : undefined)`: off OpenRouter the
 	// format stays unset, which is why sessionAffinityFormatFor is not reused —
@@ -238,6 +255,7 @@ func getAnthropicCompat(model *ai.Model) anthropicCompat {
 	applyCompat(o, "supportsMidConvoEffort", &c.supportsMidConvoEffort)
 	applyCompat(o, "supportsMidConvoSystemMessages", &c.supportsMidConvoSystemMessages)
 	applyCompat(o, "supportsMidConvoToolChanges", &c.supportsMidConvoToolChanges)
+	applyCompat(o, "supportsMessageThreads", &c.supportsMessageThreads)
 	applyCompat(o, "allowedFallbackModels", &c.allowedFallbackModels)
 	return c
 }
@@ -603,7 +621,24 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 
 		// A request rejected for strict tool limits is built again once with
 		// "prefer" tools non-strict, onPayload included (pi d4d53612).
-		disablePreferredStrictTools := false
+		// A session rejected for them before starts that way (pi 45344bd3a).
+		_, disablePreferredStrictTools := sessionsOverStrictToolLimits.get(opts.SessionID)
+		compat := getAnthropicCompat(model)
+		// threadSessionID is the session whose requests may use threads, "" when
+		// threads don't apply. A session whose endpoint rejected threads still
+		// sends the beta, which the resend that turned them off was accepted
+		// with; prepareAnthropicThread just sends no `thread`.
+		threadSessionID := ""
+		if retention, _ := getCacheControl(model, opts.CacheRetention, opts.Env); retention != ai.CacheNone && compat.supportsMessageThreads {
+			threadSessionID = opts.SessionID
+		}
+		// params is the full request and thread what is sent of it, nil when no
+		// `thread` is. resend is set while the same params go out once more
+		// because the endpoint rejected the thread, and threadsOff when that is
+		// for good.
+		var params map[string]any
+		var thread *anthropicThread
+		var hasPreferredStrictTools, resend, threadsOff bool
 		var resp *http.Response
 		var nullBody bool
 		for {
@@ -611,13 +646,17 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 				fail(errOperationAborted)
 				return
 			}
-			body, hasPreferredStrictTools, err := buildAnthropicParams(model, normalized, oauth, opts, disablePreferredStrictTools)
-			if err != nil {
-				fail(err)
-				return
+			var err error
+			if !resend {
+				params, hasPreferredStrictTools, err = buildAnthropicParams(model, normalized, oauth, opts,
+					anthropicParamsFlags{disablePreferredStrictTools: disablePreferredStrictTools, messageThreads: threadSessionID != ""})
+				if err != nil {
+					fail(err)
+					return
+				}
 			}
-			if opts.OnPayload != nil {
-				next, perr := opts.OnPayload(body, model)
+			if !resend && opts.OnPayload != nil {
+				next, perr := opts.OnPayload(params, model)
 				if perr != nil {
 					// pi: a throw from onPayload propagates and fails the stream.
 					fail(perr)
@@ -638,8 +677,18 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 					overridden := make(map[string]any, len(m)+1)
 					maps.Copy(overridden, m)
 					overridden["stream"] = true
-					body = overridden
+					params = overridden
 				}
+			}
+			if !resend {
+				thread = nil
+				if threadSessionID != "" && !opts.DisableContinuation {
+					thread = prepareAnthropicThread(model, threadSessionID, params)
+				}
+			}
+			body := params
+			if thread != nil {
+				body = thread.body
 			}
 			// The beta namespace rewrites a deprecated top-level `output_format` into
 			// `output_config.format` before it looks at anything else, and refuses a
@@ -752,6 +801,9 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 			}
 			nullBody = nullResponseBody(resp)
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				if threadsOff {
+					anthropicThreads.set(threadSessionID, anthropicThreadState{off: true})
+				}
 				break
 			}
 			data, err := readSDKErrorBody(ctx, sdkResponseBody(ctx, resp, opts.HTTPClient))
@@ -766,10 +818,33 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 				fail(err)
 				return
 			}
+			// A rejection about the thread is resent once in full: as a new thread
+			// when the old one can't be continued, or without `thread`, which with
+			// the threads beta is a normal request. The diagnostic is recorded
+			// first, so a failed resend keeps it.
+			if (ctx == nil || ctx.Err() == nil) && thread != nil && !resend {
+				if startNew, unsupported, reason := anthropicThreadRejection(resp.StatusCode, data); startNew || unsupported {
+					output.Diagnostics = append(output.Diagnostics, ai.Diagnostic{
+						Type:      "anthropic_thread_fallback",
+						Timestamp: nowMillis(),
+						Error:     &ai.DiagnosticErrorInfo{Message: anthropicAPIErrorMessage(resp.StatusCode, data, false)},
+						Details:   ai.OrderedObject{{Key: "reason", Value: reason}},
+					})
+					resend, threadsOff, thread = true, unsupported, nil
+					if startNew {
+						thread = createAnthropicThread(threadSessionID, params)
+					}
+					continue
+				}
+			}
+			resend, threadsOff = false, false
 			// Only a rejected request is downgraded, never a started stream.
 			if (ctx == nil || ctx.Err() == nil) && !disablePreferredStrictTools && hasPreferredStrictTools &&
 				isAnthropicStrictToolLimitError(resp.StatusCode, data) {
 				disablePreferredStrictTools = true
+				if opts.SessionID != "" {
+					sessionsOverStrictToolLimits.set(opts.SessionID, struct{}{})
+				}
 				output.Diagnostics = append(output.Diagnostics, ai.Diagnostic{
 					Type:      "anthropic_strict_tools_fallback",
 					Timestamp: nowMillis(),
@@ -952,7 +1027,7 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 				case "tool_use":
 					id, _ := rawString(block["id"])
 					name, _ := rawString(block["name"])
-					if oauth {
+					if opts.claudeCodeToolNames(oauth) {
 						if name, err = claudeCodeNameOf(block["name"], currentTools); err != nil {
 							return err
 						}
@@ -1149,6 +1224,9 @@ func StreamAnthropic(ctx context.Context, model *ai.Model, req ai.TranscriptCont
 		// an aborted/errored turn all fire above this point — and a null entry
 		// still fails it here, as pi's read of its `.type` throws.
 		materialize()
+		if thread != nil {
+			recordAnthropicThreadReply(model, threadSessionID, params, output, opts.claudeCodeToolNames(oauth), compat.allowEmptySignature)
+		}
 		if err := appendAnthropicInputTransformationsDiagnostic(output, inputTransformations); err != nil {
 			fail(err)
 			return
@@ -1273,7 +1351,7 @@ func isAnthropicEffort(value string) bool {
 // buildAnthropicParams' fallbacks list). nativeToolChanges is buildAnthropicParams'
 // decision to send tool changes as tool_addition/tool_removal blocks, which
 // needs its own beta.
-func getAnthropicBetaFeatures(model *ai.Model, req ai.TranscriptContext, oauth, nativeToolChanges bool, opts *AnthropicOptions, compat anthropicCompat) []string {
+func getAnthropicBetaFeatures(model *ai.Model, req ai.TranscriptContext, oauth, nativeToolChanges, messageThreads bool, opts *AnthropicOptions, compat anthropicCompat) []string {
 	var optHeaders ai.ProviderHeaders
 	if opts != nil {
 		optHeaders = opts.Headers
@@ -1307,7 +1385,7 @@ func getAnthropicBetaFeatures(model *ai.Model, req ai.TranscriptContext, oauth, 
 		return out
 	}
 
-	// The six sources below contribute disjoint literals, so pi's `new Set`
+	// The seven sources below contribute disjoint literals, so pi's `new Set`
 	// round-trip cannot drop anything here.
 	var features []string
 	if oauth {
@@ -1335,6 +1413,9 @@ func getAnthropicBetaFeatures(model *ai.Model, req ai.TranscriptContext, oauth, 
 	}
 	if nativeToolChanges {
 		features = append(features, inlineToolsBeta)
+	}
+	if messageThreads {
+		features = append(features, messageThreadsBeta)
 	}
 	return features
 }
@@ -1502,10 +1583,19 @@ func insertAnthropicThinkingLevelMessages(messages []map[string]any, levels map[
 	return append(out, effortMessage(activeEffort))
 }
 
-// buildAnthropicParams builds the request body. disablePreferredStrictTools
-// sends "prefer" tools non-strict, for the retry after a strict tool limit; the
-// returned flag reports whether any "prefer" tool went out strict (pi d4d53612).
-func buildAnthropicParams(model *ai.Model, req ai.TranscriptContext, oauth bool, opts *AnthropicOptions, disablePreferredStrictTools bool) (map[string]any, bool, error) {
+// anthropicParamsFlags is pi's BuildParamsFlags.
+type anthropicParamsFlags struct {
+	// disablePreferredStrictTools sends "prefer" tools non-strict, after
+	// Anthropic rejected them in this request or session.
+	disablePreferredStrictTools bool
+	// messageThreads: the session uses message threads, so the beta is sent.
+	messageThreads bool
+}
+
+// buildAnthropicParams builds the request body. The returned flag reports
+// whether any "prefer" tool went out strict (pi d4d53612).
+func buildAnthropicParams(model *ai.Model, req ai.TranscriptContext, oauth bool, opts *AnthropicOptions, flags anthropicParamsFlags) (map[string]any, bool, error) {
+	claudeCodeNames := opts.claudeCodeToolNames(oauth)
 	retention := ai.CacheRetention("")
 	var env map[string]string
 	if opts != nil {
@@ -1546,8 +1636,8 @@ func buildAnthropicParams(model *ai.Model, req ai.TranscriptContext, oauth bool,
 	// strict tool limits (pi d4d53612).
 	hasPreferredStrictTools := false
 	convertTools := func(tools []ai.Tool, toolCC *cacheControl) ([]map[string]any, error) {
-		definitions, err := convertAnthropicTools(tools, oauth, compat.supportsEagerToolInputStreaming,
-			compat.supportsStrictTools, toolCC, disablePreferredStrictTools)
+		definitions, err := convertAnthropicTools(tools, claudeCodeNames, compat.supportsEagerToolInputStreaming,
+			compat.supportsStrictTools, toolCC, flags.disablePreferredStrictTools)
 		if err != nil {
 			return nil, err
 		}
@@ -1577,7 +1667,7 @@ func buildAnthropicParams(model *ai.Model, req ai.TranscriptContext, oauth bool,
 		managedProvider = model.Provider
 	}
 	messages, assistantLevels, err := convertAnthropicMessages(
-		conversationMessages, oauth, cc, compat.allowEmptySignature, managedProvider, convertToolDefinitions)
+		conversationMessages, claudeCodeNames, cc, compat.allowEmptySignature, managedProvider, convertToolDefinitions)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1593,7 +1683,7 @@ func buildAnthropicParams(model *ai.Model, req ai.TranscriptContext, oauth bool,
 	}
 	// `betas` travels in the params object so onPayload observes it; the SDK
 	// lifts it back out into the anthropic-beta header before sending.
-	if betas := getAnthropicBetaFeatures(model, req, oauth, nativeToolChanges, opts, compat); len(betas) > 0 {
+	if betas := getAnthropicBetaFeatures(model, req, oauth, nativeToolChanges, flags.messageThreads, opts, compat); len(betas) > 0 {
 		params["betas"] = betas
 	}
 
@@ -1812,11 +1902,11 @@ func isAnthropicStrictToolLimitError(status int, body []byte) bool {
 	return isStrictToolLimitErrorMessage(anthropicAPIErrorMessage(status, body, false))
 }
 
-func convertAnthropicTools(tools []ai.Tool, oauth, eager, supportsStrictTools bool, cc *cacheControl, disablePreferredStrictTools bool) ([]map[string]any, error) {
+func convertAnthropicTools(tools []ai.Tool, claudeCodeNames, eager, supportsStrictTools bool, cc *cacheControl, disablePreferredStrictTools bool) ([]map[string]any, error) {
 	out := make([]map[string]any, len(tools))
 	for i, t := range tools {
 		name := t.Name
-		if oauth {
+		if claudeCodeNames {
 			name = toClaudeCodeName(name)
 		}
 		// The strict-limit fallback sends "prefer" tools with their original
@@ -1836,6 +1926,14 @@ func convertAnthropicTools(tools []ai.Tool, oauth, eager, supportsStrictTools bo
 		var full map[string]any
 		props := map[string]any{}
 		var required []string
+		var sch struct {
+			Properties           json.RawMessage `json:"properties"`
+			Required             []string        `json:"required"`
+			AdditionalProperties json.RawMessage `json:"additionalProperties"`
+			Schema               json.RawMessage `json:"$schema"`
+			Defs                 json.RawMessage `json:"$defs"`
+			Definitions          json.RawMessage `json:"definitions"`
+		}
 		if parameters != nil {
 			if raw, err := json.Marshal(parameters); err == nil {
 				if strict {
@@ -1844,10 +1942,6 @@ func convertAnthropicTools(tools []ai.Tool, oauth, eager, supportsStrictTools bo
 					// Errors are ignored throughout: a schema that will not
 					// round-trip yields the legacy shape, as pi's spread does.
 					_ = json.Unmarshal(raw, &full)
-				}
-				var sch struct {
-					Properties json.RawMessage `json:"properties"`
-					Required   []string        `json:"required"`
 				}
 				_ = json.Unmarshal(raw, &sch)
 				if len(sch.Properties) > 0 {
@@ -1866,6 +1960,20 @@ func convertAnthropicTools(tools []ai.Tool, oauth, eager, supportsStrictTools bo
 			"type":       "object",
 			"properties": props,
 			"required":   required,
+		}
+		// The declared dialect stays, so nested keywords (such as Draft 7 tuple
+		// items) are read correctly, and so do the shared definitions property
+		// $refs name and additionalProperties. Other root keywords stay out:
+		// Anthropic rejects a root anyOf/oneOf/allOf with a 400 (upstream
+		// 4a6a58eb5, aa47cedce, 4245b07b4).
+		for key, value := range map[string]json.RawMessage{
+			"additionalProperties": sch.AdditionalProperties, "$schema": sch.Schema,
+			"$defs": sch.Defs, "definitions": sch.Definitions,
+		} {
+			var decoded any
+			if value != nil && json.Unmarshal(value, &decoded) == nil {
+				inputSchema[key] = decoded
+			}
 		}
 		if strict {
 			if full == nil {
@@ -1905,7 +2013,7 @@ func convertAnthropicTools(tools []ai.Tool, oauth, eager, supportsStrictTools bo
 // update, with its tool changes as tool_removal/tool_addition blocks when
 // convertToolDefinitions, which converts the definitions of tool_addition
 // blocks, is set: nil when tool changes are not native.
-func convertAnthropicMessages(transformed []ai.Message, oauth bool, cc *cacheControl, allowEmptySig bool, managedProvider string, convertToolDefinitions func([]ai.Tool) ([]map[string]any, error)) ([]map[string]any, map[int]string, error) {
+func convertAnthropicMessages(transformed []ai.Message, claudeCodeNames bool, cc *cacheControl, allowEmptySig bool, managedProvider string, convertToolDefinitions func([]ai.Tool) ([]map[string]any, error)) ([]map[string]any, map[int]string, error) {
 	// Seeded non-nil, like pi's `const params: MessageParam[] = []`: a transcript
 	// that converts to nothing must still marshal as `[]`, and a nil slice would
 	// marshal as `null`.
@@ -1929,7 +2037,7 @@ func convertAnthropicMessages(transformed []ai.Message, oauth bool, cc *cacheCon
 		pendingSystemMessages = nil
 	}
 	toolReference := func(name string) map[string]any {
-		if oauth {
+		if claudeCodeNames {
 			name = toClaudeCodeName(name)
 		}
 		return map[string]any{"type": "tool_reference", "name": name}
@@ -1980,7 +2088,7 @@ func convertAnthropicMessages(transformed []ai.Message, oauth bool, cc *cacheCon
 			}
 			params = append(params, map[string]any{"role": "user", "content": blocks})
 		} else if am, ok := asAssistantMsg(m); ok {
-			blocks := convertAssistantBlocks(am, oauth, allowEmptySig)
+			blocks := convertAssistantBlocks(am, claudeCodeNames, allowEmptySig)
 			if len(blocks) == 0 {
 				continue
 			}
@@ -2075,7 +2183,7 @@ func anthropicImageBlock(img ai.ImageContent) map[string]any {
 	}
 }
 
-func convertAssistantBlocks(am *ai.AssistantMessage, oauth, allowEmptySig bool) []any {
+func convertAssistantBlocks(am *ai.AssistantMessage, claudeCodeNames, allowEmptySig bool) []any {
 	var blocks []any
 	for _, b := range am.Content {
 		switch v := b.(type) {
@@ -2109,7 +2217,7 @@ func convertAssistantBlocks(am *ai.AssistantMessage, oauth, allowEmptySig bool) 
 			}
 		case ai.ToolCall:
 			name := v.Name
-			if oauth {
+			if claudeCodeNames {
 				name = toClaudeCodeName(name)
 			}
 			blocks = append(blocks, map[string]any{"type": "tool_use", "id": v.ID, "name": name, "input": orEmptyArguments(v)})
@@ -2372,22 +2480,12 @@ var anthropicMessageEvents = map[string]bool{
 //
 // It reads the body as pi's iterateSseMessages does, one read at a time: pi
 // checks its signal before each read, and only there, so once a read is in
-// hand every line in it is decoded and every event it completes is handled,
-// whatever the handling does to the request; an abort seen before a read
-// fails the stream "Request was aborted". A read that fails fails the stream
-// with the body's error: the port's own client's body rejects one the abort
-// cuts short with undici's AbortError, "This operation was aborted"
-// (fetchBody), and a custom client's with whatever it rejects with.
-// Lines end at "\r", "\n" or "\r\n" (pi's consumeLine), within what has been
-// read: a "\r" that ends a read ends its line then and there, so a "\r\n"
-// split across two reads is two line breaks, the second an empty line that
-// dispatches the event so far — pi's reader, which the SSE spec's would not
-// be.
-//
-// The body is text as pi's TextDecoder makes it: one byte-order mark at the
-// very start is dropped, and invalid UTF-8 becomes U+FFFD per maximal subpart
-// (jstext.DecodeUTF8). A line break never belongs to a multi-byte sequence,
-// so decoding each line is decoding the body.
+// hand every event it completes is handled, whatever the handling does to the
+// request; an abort seen before a read fails the stream "Request was aborted".
+// A read that fails fails the stream with the body's error: the port's own
+// client's body rejects one the abort cuts short with undici's AbortError,
+// "This operation was aborted" (fetchBody), and a custom client's with
+// whatever it rejects with. sseDecoder splits the lines and events.
 //
 // Only events named in anthropicMessageEvents reach handle, and only when
 // their data is a JSON object: any other JSON value has no `type` for pi's
@@ -2407,37 +2505,21 @@ var anthropicMessageEvents = map[string]bool{
 // (progressReader).
 func iterateAnthropicSSE(body io.Reader, ctx context.Context, onEvent func(any) error, handle func(rawObject) error) error {
 	body = &progressReader{r: body, provider: "anthropic"}
-	var eventName string
-	var dataLines []string
-	// rawLines is pi's state.raw: every non-empty line, comments included. It
-	// is cleared only when an event is flushed, so the lines of a block that
-	// carried neither an event name nor data lead the next event's raw.
-	var rawLines []string
 
-	flush := func() error {
-		if eventName == "" && len(dataLines) == 0 {
-			return nil
+	emit := func(sse sseEvent) error {
+		if sse.event == "error" {
+			return fmt.Errorf("%s", sse.data)
 		}
-		name := eventName
-		data := strings.Join(dataLines, "\n")
-		raw := rawLines
-		eventName = ""
-		dataLines = nil
-		rawLines = nil
-
-		if name == "error" {
-			return fmt.Errorf("%s", data)
-		}
-		if !anthropicMessageEvents[name] {
+		if !anthropicMessageEvents[sse.event] {
 			return nil
 		}
 		// pi: `Could not parse Anthropic SSE event ${sse.event}: ${message};
 		// data=${sse.data}; raw=${sse.raw.join("\\n")}` — the raw lines are
 		// joined with a literal backslash-n, not a newline.
 		parseFailure := func(cause error) error {
-			return fmt.Errorf("Could not parse Anthropic SSE event %s: %v; data=%s; raw=%s", name, cause, data, strings.Join(raw, `\n`))
+			return fmt.Errorf("Could not parse Anthropic SSE event %s: %v; data=%s; raw=%s", sse.event, cause, sse.data, strings.Join(sse.raw, `\n`))
 		}
-		text, ev, err := parseAnthropicEvent(data)
+		text, ev, err := parseAnthropicEvent(sse.data)
 		if err != nil {
 			return parseFailure(err)
 		}
@@ -2460,38 +2542,8 @@ func iterateAnthropicSSE(body io.Reader, ctx context.Context, onEvent func(any) 
 		return handle(ev)
 	}
 
-	first := true
-	// decodeLine is pi's decodeSseLine of one line's bytes.
-	decodeLine := func(raw []byte) error {
-		if first {
-			raw, first = stripBOM(raw), false
-		}
-		line := jstext.DecodeUTF8(raw)
-		if line == "" {
-			return flush()
-		}
-		rawLines = append(rawLines, line)
-		if strings.HasPrefix(line, ":") {
-			return nil
-		}
-		field, value, found := strings.Cut(line, ":")
-		if found {
-			value = strings.TrimPrefix(value, " ")
-		}
-		switch field {
-		case "event":
-			eventName = value
-		case "data":
-			dataLines = append(dataLines, value)
-		}
-		return nil
-	}
-
+	sse := sseDecoder{maxLine: maxAnthropicSSELine, lineTooLong: errAnthropicSSELineTooLong}
 	read := make([]byte, 32*1024)
-	// buf holds what has been read and not yet consumed as lines;
-	// buf[:searched] holds no line break.
-	var buf []byte
-	searched := 0
 	for eof := false; ; {
 		if ctx != nil && ctx.Err() != nil {
 			return errRequestWasAborted
@@ -2500,46 +2552,26 @@ func iterateAnthropicSSE(body io.Reader, ctx context.Context, onEvent func(any) 
 			break
 		}
 		n, readErr := body.Read(read)
-		buf = append(buf, read[:n]...)
-		eof = readErr == io.EOF
-		start := 0
-		for {
-			i := bytes.IndexAny(buf[searched:], "\r\n")
-			if i < 0 {
-				searched = len(buf)
-				break
-			}
-			end := searched + i
-			next := end + 1
-			if buf[end] == '\r' && next < len(buf) && buf[next] == '\n' {
-				next++
-			}
-			if end-start > maxAnthropicSSELine {
-				return errAnthropicSSELineTooLong()
-			}
-			if err := decodeLine(buf[start:end]); err != nil {
+		events, err := sse.push(read[:n])
+		for _, event := range events {
+			if err := emit(event); err != nil {
 				return err
 			}
-			start, searched = next, next
 		}
-		if start > 0 {
-			buf = buf[:copy(buf, buf[start:])]
-			searched -= start
+		if err != nil {
+			return err
 		}
-		if searched > maxAnthropicSSELine {
-			return errAnthropicSSELineTooLong()
-		}
+		eof = readErr == io.EOF
 		if readErr != nil && !eof {
 			return readErr
 		}
 	}
-	// The body's end ends its last line, if it has one.
-	if len(buf) > 0 {
-		if err := decodeLine(buf); err != nil {
+	for _, event := range sse.end() {
+		if err := emit(event); err != nil {
 			return err
 		}
 	}
-	return flush()
+	return nil
 }
 
 // maxAnthropicSSELine is the longest line iterateAnthropicSSE reads. pi's

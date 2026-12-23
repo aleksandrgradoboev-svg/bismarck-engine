@@ -136,16 +136,30 @@ func CompleteSimple(ctx context.Context, model *Model, req Context, opts *Simple
 // provider resolution here, an unusable option in a provider's StreamSimple —
 // is encoded in the stream rather than returned alongside it.
 func ErrorStream(model *Model, err error) *AssistantMessageEventStream {
+	return failedStream(model, err, StopError)
+}
+
+// setupErrorStream is ErrorStream for a request that failed before it reached
+// its provider: aborted when its context is already cancelled (pi lazyStream,
+// f3a64af07).
+func setupErrorStream(ctx context.Context, model *Model, err error) *AssistantMessageEventStream {
+	if ctx != nil && ctx.Err() != nil {
+		return failedStream(model, err, StopAborted)
+	}
+	return ErrorStream(model, err)
+}
+
+func failedStream(model *Model, err error, reason StopReason) *AssistantMessageEventStream {
 	s := NewAssistantMessageEventStream()
 	msg := &AssistantMessage{
 		Api:          model.Api,
 		Provider:     model.Provider,
 		Model:        model.ID,
-		StopReason:   StopError,
+		StopReason:   reason,
 		ErrorMessage: err.Error(),
 		Timestamp:    nowMillis(),
 	}
-	s.Push(AssistantMessageEvent{Type: EventError, Reason: StopError, Error: msg})
+	s.Push(AssistantMessageEvent{Type: EventError, Reason: reason, Error: msg})
 	s.End()
 	return s
 }

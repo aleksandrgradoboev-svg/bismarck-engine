@@ -1457,11 +1457,15 @@ type StreamOptions struct {
 	// repetition_penalty. The adapter merges them over Model.SamplingParams per
 	// key. Only the OpenAI-compatible adapters (completions, responses) apply
 	// them; other APIs ignore them.
-	SamplingParams            map[string]any
-	MaxTokens                 *int
-	Transport                 Transport
-	CacheRetention            CacheRetention
-	SessionID                 string
+	SamplingParams map[string]any
+	MaxTokens      *int
+	Transport      Transport
+	CacheRetention CacheRetention
+	SessionID      string
+	// DisableContinuation sends the request on its own even when the provider
+	// could continue the session's last reply (Anthropic message threads), and
+	// leaves that reply for the next request (pi StreamOptions.disableContinuation).
+	DisableContinuation       bool
 	WebSocketConnectTimeoutMs int
 	Metadata                  map[string]any
 }

@@ -37,18 +37,28 @@ func TestFormatUserAgent(t *testing.T) {
 	if strings.ContainsAny(goRuntime, " ") || goRuntime == "go/unknown" {
 		t.Fatalf("go runtime token = %q", goRuntime)
 	}
-	if got, want := FormatUserAgent(nil), "pi/"+engine.Version()+" ("+platform+"; "+goRuntime+"; "+arch+")"; got != want {
+	if got, want := FormatUserAgent(nil), "pi/"+engine.Version()+" ("+platform+"; "+goRuntime+"; "+arch+") pi-ai"; got != want {
 		t.Errorf("FormatUserAgent() = %q, want %q", got, want)
 	}
-	if got, want := FormatUserAgent(&ClientIdentity{Version: "9.9.9"}), "pi/9.9.9 ("+platform+"; "+goRuntime+"; "+arch+")"; got != want {
+	if got, want := FormatUserAgent(&ClientIdentity{Version: "9.9.9"}), "pi/9.9.9 ("+platform+"; "+goRuntime+"; "+arch+") pi-ai"; got != want {
 		t.Errorf("version 9.9.9 = %q, want %q", got, want)
 	}
 	short := UserAgentShort
-	if got := FormatUserAgent(&ClientIdentity{UserAgent: &short, Version: "9.9.9"}); got != "pi" {
-		t.Errorf("short = %q, want pi", got)
+	if got := FormatUserAgent(&ClientIdentity{UserAgent: &short, Version: "9.9.9"}); got != "pi pi-ai" {
+		t.Errorf("short = %q, want pi pi-ai", got)
+	}
+	coding, none := "pi-coding-agent", ""
+	if got, want := FormatUserAgent(&ClientIdentity{Version: "9.9.9", Client: &coding}), "pi/9.9.9 ("+platform+"; "+goRuntime+"; "+arch+") pi-coding-agent"; got != want {
+		t.Errorf("client = %q, want %q", got, want)
+	}
+	if got, want := FormatUserAgent(&ClientIdentity{Version: "9.9.9", Client: &none}), "pi/9.9.9 ("+platform+"; "+goRuntime+"; "+arch+")"; got != want {
+		t.Errorf("empty client = %q, want %q", got, want)
+	}
+	if got := FormatUserAgent(&ClientIdentity{UserAgent: &short, Client: &none}); got != "pi" {
+		t.Errorf("short with an empty client = %q, want pi", got)
 	}
 	custom := CustomUserAgent("acme/1.0")
-	if got := FormatUserAgent(&ClientIdentity{UserAgent: &custom}); got != "acme/1.0" {
+	if got := FormatUserAgent(&ClientIdentity{UserAgent: &custom, Client: &coding}); got != "acme/1.0" {
 		t.Errorf("custom = %q, want acme/1.0", got)
 	}
 }
@@ -59,9 +69,14 @@ func TestMergeClientIdentityFieldByField(t *testing.T) {
 	}
 	short := UserAgentShort
 	pi := PIAttribution
-	got := MergeClientIdentity(&ClientIdentity{Attribution: &pi, UserAgent: &short}, &ClientIdentity{Version: "1.0.0"})
-	if want := (&ClientIdentity{Attribution: &PIAttribution, UserAgent: &short, Version: "1.0.0"}); !reflect.DeepEqual(got, want) {
+	core, coding := "pi-agent-core", "pi-coding-agent"
+	got := MergeClientIdentity(&ClientIdentity{Attribution: &pi, UserAgent: &short, Client: &core}, &ClientIdentity{Version: "1.0.0"})
+	if want := (&ClientIdentity{Attribution: &PIAttribution, UserAgent: &short, Version: "1.0.0", Client: &core}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("merge = %+v, want %+v", got, want)
+	}
+	got = MergeClientIdentity(&ClientIdentity{Client: &core}, &ClientIdentity{Client: &coding})
+	if want := (&ClientIdentity{Client: &coding}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("merge of clients = %+v, want %+v", got, want)
 	}
 	got = MergeClientIdentity(&ClientIdentity{Attribution: &pi}, &ClientIdentity{NoAttribution: true})
 	if want := (&ClientIdentity{NoAttribution: true}); !reflect.DeepEqual(got, want) {
@@ -163,11 +178,14 @@ func TestOpenCodeSessionHeaders(t *testing.T) {
 // Added: an identity round-trips through pi's plain JSON form.
 func TestClientIdentityJSON(t *testing.T) {
 	short, custom := UserAgentShort, CustomUserAgent("acme/1.0")
+	client, none := "acme", ""
 	for _, tc := range []struct {
 		identity ClientIdentity
 		json     string
 	}{
 		{ClientIdentity{}, `{}`},
+		{ClientIdentity{Version: "1.2.3", Client: &client}, `{"version":"1.2.3","client":"acme"}`},
+		{ClientIdentity{Client: &none}, `{"client":""}`},
 		{ClientIdentity{UserAgent: &short, NoAttribution: true}, `{"userAgent":"short","attribution":null}`},
 		{ClientIdentity{UserAgent: &custom, Attribution: &PIAttribution, Version: "1.2.3"},
 			`{"userAgent":{"custom":"acme/1.0"},"attribution":{"name":"pi","url":"https://pi.dev","categories":["cli-agent"]},"version":"1.2.3"}`},

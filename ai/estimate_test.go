@@ -251,6 +251,27 @@ func TestClampMaxTokensToContext(t *testing.T) {
 	}
 }
 
+// pi 0a4fad548: the margin is 15% of the input while that leaves 32768 tokens of
+// output, and the fixed 4096 with the output capped at 32768 otherwise.
+func TestClampMaxTokensRatioMargin(t *testing.T) {
+	model := &Model{ContextWindow: 200_000, MaxTokens: 200_000}
+	for _, tc := range []struct{ input, want int }{
+		{10_000, 200_000 - 10_000 - 4_096},    // the fixed margin is the larger one
+		{100_000, 200_000 - 100_000 - 15_000}, // 15%
+		{150_000, 32_768},                     // 15% would leave 27500
+		{180_000, 200_000 - 180_000 - 4_096},
+		{199_000, minMaxTokens},
+	} {
+		ctx := NormalizeContext(Context{Messages: []Message{NewUserText(strings.Repeat("x", tc.input*7/2), 1)}})
+		if got := estimateContextTokens(ctx.Messages).Tokens; got != tc.input {
+			t.Fatalf("estimate = %d, want %d", got, tc.input)
+		}
+		if got := ClampMaxTokensToContext(model, ctx, model.MaxTokens); got != tc.want {
+			t.Errorf("input %d: maxTokens = %d, want %d", tc.input, got, tc.want)
+		}
+	}
+}
+
 func TestSimpleMaxTokensDefault(t *testing.T) {
 	model := &Model{MaxTokens: 4096}
 	if got := SimpleMaxTokensDefault(model, nil); got != 4096 {

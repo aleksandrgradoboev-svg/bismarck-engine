@@ -1,6 +1,9 @@
 package ai
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // pi 8eeaa2bc threads per-stream scoped ProviderEnv through getEnvApiKey /
 // findEnvKeys: a non-empty scoped value wins over the OS environment, an empty
@@ -150,18 +153,19 @@ func TestStreamEnvReachesProvider(t *testing.T) {
 // (upstream bbb91fa8): both providers map to their API-key env vars and register
 // as built-ins from the catalog with env-key auth.
 func TestQwenTokenPlanEnvKeys(t *testing.T) {
-	want := map[string]string{
-		"qwen-token-plan":    "QWEN_TOKEN_PLAN_API_KEY",
-		"qwen-token-plan-cn": "QWEN_TOKEN_PLAN_CN_API_KEY",
-		// pi c03d78bdc: the Individual plan deliberately REUSES the base
-		// plan's env var rather than introducing its own.
-		"qwen-token-plan-individual": "QWEN_TOKEN_PLAN_API_KEY",
+	// The plan's own variable first, then the region's, which both plans used
+	// to share (pi 139707002).
+	want := map[string][]string{
+		"qwen-token-plan":               {"QWEN_TOKEN_PLAN_TEAM_API_KEY", "QWEN_TOKEN_PLAN_API_KEY"},
+		"qwen-token-plan-cn":            {"QWEN_TOKEN_PLAN_TEAM_CN_API_KEY", "QWEN_TOKEN_PLAN_CN_API_KEY"},
+		"qwen-token-plan-individual":    {"QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY", "QWEN_TOKEN_PLAN_API_KEY"},
+		"qwen-token-plan-individual-cn": {"QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY", "QWEN_TOKEN_PLAN_CN_API_KEY"},
 	}
 	m := BuiltinModels()
-	for provider, envVar := range want {
+	for provider, envVars := range want {
 		vars := apiKeyEnvVars(provider)
-		if len(vars) != 1 || vars[0] != envVar {
-			t.Errorf("apiKeyEnvVars(%q) = %v, want [%s]", provider, vars, envVar)
+		if !slices.Equal(vars, envVars) {
+			t.Errorf("apiKeyEnvVars(%q) = %v, want %v", provider, vars, envVars)
 		}
 		if prov := m.GetProvider(provider); prov == nil || len(prov.GetModels()) == 0 {
 			t.Errorf("%q not registered as a built-in provider with models", provider)

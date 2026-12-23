@@ -396,7 +396,7 @@ func TestGenerationCommitsNoPartialForAResponseThatTurnsDeferredAfterAnEmptyStar
 // pi "attributes model requests to pi by default and merges the Harness
 // identity over it" (upstream adc5fa9f, 04a93bad). DIVERGENCE: the default
 // has no attribution here (DefaultHarnessIdentity), so the first request
-// carries an empty identity where pi's carries PI_ATTRIBUTION.
+// carries only the client where pi's carries PI_ATTRIBUTION too.
 func TestGenerationMergesTheHarnessIdentityOverTheDefault(t *testing.T) {
 	var (
 		mu   sync.Mutex
@@ -419,7 +419,8 @@ func TestGenerationMergesTheHarnessIdentityOverTheDefault(t *testing.T) {
 		waitFor(t, submit(t, root, inputDraft("hi")))
 		must(t, h.Close(bg))
 	}
-	want := []*ai.ClientIdentity{{}, {UserAgent: &short, Attribution: &acme}}
+	client := "pi-durable"
+	want := []*ai.ClientIdentity{{Client: &client}, {UserAgent: &short, Attribution: &acme, Client: &client}}
 	if !reflect.DeepEqual(seen, want) {
 		t.Fatalf("identities = %+v, want %+v", seen, want)
 	}

@@ -10,7 +10,8 @@ import (
 
 // ClientIdentity is how the coding agent's requests identify it to providers
 // (pi coding-agent getClientIdentity, upstream adc5fa9f, 04a93bad): a
-// detailed User-Agent with the engine's version, and attribution to pi while
+// detailed User-Agent with the engine's version and the client
+// "pi-coding-agent" (ad224e730), and attribution to pi while
 // install telemetry is on.
 //
 // DIVERGENCE (bismarck-engine): pi's install telemetry is on unless a setting
@@ -20,7 +21,8 @@ import (
 // attribution a Models default carries.
 func ClientIdentity() *ai.ClientIdentity {
 	detailed := ai.UserAgentDetailed
-	identity := &ai.ClientIdentity{UserAgent: &detailed, Version: engine.Version()}
+	client := "pi-coding-agent"
+	identity := &ai.ClientIdentity{UserAgent: &detailed, Version: engine.Version(), Client: &client}
 	if installTelemetryEnabled() {
 		attribution := ai.PIAttribution
 		attribution.Categories = append([]string(nil), ai.PIAttribution.Categories...)

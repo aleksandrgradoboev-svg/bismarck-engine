@@ -15,7 +15,7 @@ import (
 // testdata/anthropic-on-response/capture-anthropic-on-response.mts, which
 // streams pi's anthropic-messages adapter, with its real SDK client, from
 // source at the named sha.
-const anthropicOnResponseCaptureFile = "testdata/anthropic-on-response/anthropic-on-response-8676a0dcd.json"
+const anthropicOnResponseCaptureFile = "testdata/anthropic-on-response/anthropic-on-response-bd6ea5c9.json"
 
 // TestAnthropicOnResponseMatchesPi serves each captured raw response and
 // requires pi's onResponse calls, pushed events and outcome: only a 2xx
@@ -56,12 +56,6 @@ func TestAnthropicOnResponseMatchesPi(t *testing.T) {
 	}
 	for _, row := range capture.Rows {
 		t.Run(row.Name, func(t *testing.T) {
-			if row.Name == "clientErrorIsNotReported" || row.Name == "serverErrorIsNotReported" {
-				// Captured at 8676a0dcd, before pi reported error responses
-				// (upstream 8a57d42a): TestErrorResponsesReachOnResponseLikePi
-				// answers them now, from testdata/error-response.
-				t.Skip("superseded by upstream 8a57d42a; see TestErrorResponsesReachOnResponseLikePi")
-			}
 			model := *base
 			model.BaseURL = serveRaw(t, row.Response)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -99,7 +93,7 @@ func TestAnthropicOnResponseMatchesPi(t *testing.T) {
 			// A non-2xx response's message is K18 in docs/UPSTREAM.md (the port
 			// words it "Anthropic API error <status>: ..." where pi surfaces the
 			// SDK's "<status> <body>"), not this test's subject.
-			if len(row.Calls) > 0 && final.ErrorMessage != row.ErrorMessage {
+			if (len(row.Calls) == 0 || row.Calls[0].Status < 300) && final.ErrorMessage != row.ErrorMessage {
 				t.Errorf("errorMessage = %q, want %q", final.ErrorMessage, row.ErrorMessage)
 			}
 		})

@@ -45,8 +45,9 @@ func TestSessionIdentifiesPiWithAttributionWhileTelemetryIsOn(t *testing.T) {
 	t.Setenv("PI_TELEMETRY", "1")
 	identity := sessionIdentity(t, nil)
 	detailed := ai.UserAgentDetailed
+	client := "pi-coding-agent"
 	attribution := ai.PIAttribution
-	if want := (&ai.ClientIdentity{UserAgent: &detailed, Version: engine.Version(), Attribution: &attribution}); !reflect.DeepEqual(identity, want) {
+	if want := (&ai.ClientIdentity{UserAgent: &detailed, Version: engine.Version(), Client: &client, Attribution: &attribution}); !reflect.DeepEqual(identity, want) {
 		t.Fatalf("identity = %+v, want %+v", identity, want)
 	}
 	openRouter := &ai.Model{Provider: "openrouter", BaseURL: "https://openrouter.ai/api/v1"}
@@ -63,7 +64,8 @@ func TestSessionTurnsAttributionOffWithoutTelemetry(t *testing.T) {
 			t.Setenv("PI_TELEMETRY", value)
 			identity := sessionIdentity(t, nil)
 			detailed := ai.UserAgentDetailed
-			if want := (&ai.ClientIdentity{UserAgent: &detailed, Version: engine.Version(), NoAttribution: true}); !reflect.DeepEqual(identity, want) {
+			client := "pi-coding-agent"
+			if want := (&ai.ClientIdentity{UserAgent: &detailed, Version: engine.Version(), Client: &client, NoAttribution: true}); !reflect.DeepEqual(identity, want) {
 				t.Fatalf("identity = %+v, want %+v", identity, want)
 			}
 			if got := ai.AttributionHeaders(&ai.Model{Provider: "openrouter"}, identity); len(got) != 0 {

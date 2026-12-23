@@ -193,6 +193,11 @@ func TestMakeStrictJSONSchemaUnsupported(t *testing.T) {
 			"object and array unions are unsupported",
 		},
 		{
+			"schema without a type",
+			ai.Object(ai.Prop("value", &ai.Schema{Description: "anything"})),
+			"schemas without a type are unsupported",
+		},
+		{
 			"$ref property",
 			&refSchema,
 			"$ref schemas are unsupported",

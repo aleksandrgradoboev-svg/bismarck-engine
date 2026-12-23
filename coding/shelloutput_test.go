@@ -292,7 +292,7 @@ func TestBashEndsWhenAWriterSurvivesTheKill(t *testing.T) {
 // although the shell is gone, not just no longer waited for.
 func TestBashTimeoutKillsWhatTheShellLeftBehind(t *testing.T) {
 	dir := t.TempDir()
-	command := "(trap '' PIPE; for i in $(seq 200); do echo tick; echo x >> marks; " + shellPause() + "; done) & exit 0"
+	command := "(trap '' PIPE; for ((i = 0; i < 200; i++)); do echo tick; echo x >> marks; " + shellPause() + "; done) & exit 0"
 	if _, err := run(t, bashTool(dir, nil), map[string]any{"command": command, "timeout": 2}); err == nil {
 		t.Fatal("no timeout")
 	}
