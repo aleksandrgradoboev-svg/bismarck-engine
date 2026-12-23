@@ -18,6 +18,8 @@ func TestIsInputSchemaDeclarable(t *testing.T) {
 		`{"anyOf":[{"properties":{"ok":{}}},{"properties":{"имя":{}}}]}`: false,
 		`{"properties":{"` + strings.Repeat("x", 64) + `":{}}}`:          true,
 		`{"properties":{"` + strings.Repeat("x", 65) + `":{}}}`:          false,
+		`{"properties":{"$x":{"maximum":1e999}}}`:                        false,
+		`{"properties":{"x":{"maximum":1e999}}}`:                         true,
 		`{"properties":{"":{}}}`:                                         false,
 		`{"properties":{"enum":{"properties":{"$x":{}}}}}`:               false,
 		`{"properties":[{"properties":{"$x":{}}}]}`:                      false,

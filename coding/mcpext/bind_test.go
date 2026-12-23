@@ -359,3 +359,34 @@ func TestContentBlockSchemaIsTitled(t *testing.T) {
 		t.Fatalf("%s %v", data, err)
 	}
 }
+
+// TestDiscoveryKeepsToolsRegisteredMeanwhile: a server that connects while
+// codemode is activated keeps its declared tools. Activation and registration
+// race here, so the loop gives the wrong order many chances.
+func TestDiscoveryKeepsToolsRegisteredMeanwhile(t *testing.T) {
+	noop := func(context.Context, string, map[string]any, agent.ToolUpdateFunc) (agent.AgentToolResult, error) {
+		return agent.AgentToolResult{}, nil
+	}
+	for i := range 300 {
+		sess := coding.NewSession(coding.SessionOptions{
+			Model: &ai.Model{ID: "m", Api: "faux", Provider: "faux"}, Cwd: t.TempDir(),
+			NoTools: coding.NoToolsBuiltin, NoContextFiles: true, NoSkills: true, StreamFn: (&fauxModel{}).stream,
+		})
+		inactive := false
+		sess.RegisterTools(coding.ToolDefinition{
+			Tool:          agent.AgentTool{Name: codemodetool.ToolName, Parameters: ai.Object(), Execute: noop},
+			DefaultActive: &inactive, ReachesTools: func(map[string]any) (bool, []string) { return true, nil },
+		})
+		m := NewManager(ManagerOptions{Config: LoadedConfig{Servers: docsEntry("")}})
+		b := &binder{sess: sess, m: m, exposures: map[string]Exposure{}}
+		m.setDefinition(ToolDefinition{Tool: agent.AgentTool{Name: "mcp__late__run", Parameters: ai.Object(), Execute: noop}, Exposure: ExposureDirect})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); b.sync() }()
+		go func() { defer wg.Done(); b.ensureDiscoveryActive() }()
+		wg.Wait()
+		if active := sess.ActiveToolNames(); !slices.Contains(active, "mcp__late__run") || !slices.Contains(active, codemodetool.ToolName) {
+			t.Fatalf("round %d: active %v", i, active)
+		}
+	}
+}

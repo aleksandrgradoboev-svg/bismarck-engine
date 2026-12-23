@@ -153,6 +153,9 @@ takes codemode out of the active set of a session with codemode servers gets it 
 run; `autoEnableCodemode: false` keeps it out.
 
 27 mutants of the port; the one that survived (`Discovery` without `autoEnableCodemode`) got a test.
+The review found that activating codemode before a prompt could write back an active set without the
+tools of a server that connected at that moment; both now happen under the binder's lock, and the
+test fails on the code before it.
 
 Gate: `gofmt`, `go vet ./...`, `go test ./... -count=1`; `go test -race` on `mcp`,
 `coding/mcpext` and `coding/toolsearch` (WinLibs); the tests of `mcp`, `coding/mcpext` and

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
 )
@@ -16,7 +17,9 @@ var declarableName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 // code mode scripts. Text that is not JSON names no properties.
 func IsInputSchemaDeclarable(schema json.RawMessage) bool {
 	var value any
-	if json.Unmarshal(schema, &value) != nil {
+	dec := json.NewDecoder(bytes.NewReader(schema))
+	dec.UseNumber() // A number past float64 is valid JSON, not a reason to skip the check.
+	if dec.Decode(&value) != nil {
 		return true
 	}
 	return isDeclarable(value)
