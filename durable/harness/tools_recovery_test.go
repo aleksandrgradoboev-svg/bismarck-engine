@@ -25,6 +25,15 @@ import (
 // unless the test closed it first.
 func openRecovering(t *testing.T, dir string, setup *chatSetup, change func(*Options)) (*Harness, *Conversation) {
 	t.Helper()
+	h, root := openBeforeResume(t, dir, setup, change)
+	must(t, h.Resume())
+	return h, root
+}
+
+// openBeforeResume is openRecovering without the Resume: the interrupted tasks are as
+// the closed Harness left them.
+func openBeforeResume(t *testing.T, dir string, setup *chatSetup, change func(*Options)) (*Harness, *Conversation) {
+	t.Helper()
 	options := setup.options()
 	if change != nil {
 		change(&options)
@@ -34,7 +43,6 @@ func openRecovering(t *testing.T, dir string, setup *chatSetup, change func(*Opt
 	t.Cleanup(func() { _ = h.Close(bg) })
 	root, err := h.Root(bg, &AgentChange{Model: Set(ModelRef{Provider: "faux", ModelID: "faux-1"})}, nil)
 	must(t, err)
-	must(t, h.Resume())
 	return h, root
 }
 
@@ -113,12 +121,15 @@ func TestToolRecoveryAnswersAnUnsafeToolInterruptedAfterIntentWithItsDurablePart
 	taskID := toolTaskOf(t, h, root)
 	must(t, h.Close(bg))
 
-	h, root = openRecovering(t, dir, setup, nil)
+	h, root = openBeforeResume(t, dir, setup, nil)
+	// Read before scheduling resumes: the recovered task may end at once,
+	// and an ended task has no checkpoint.
 	record, err := h.GetTask(bg, taskID)
 	must(t, err)
 	if got := string(record.State.Checkpoint); got != `{"phase":"execute","replay":"unsafe"}` {
 		t.Fatalf("checkpoint = %s", got)
 	}
+	must(t, h.Resume())
 	if status := waitSubmission(t, h, id).Status; status != durable.SubmissionDone {
 		t.Fatalf("status = %s", status)
 	}
