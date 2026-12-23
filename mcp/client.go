@@ -283,9 +283,18 @@ func (c *Client) Connect(ctx context.Context, transport Transport) (*InitializeR
 		_ = c.Close()
 		return nil, err
 	}
+	// The server may have gone right after its answer: a closed client stays
+	// closed.
 	c.mu.Lock()
-	c.state = StateConnected
+	connected := c.state == StateConnecting
+	if connected {
+		c.state = StateConnected
+	}
 	c.mu.Unlock()
+	if !connected {
+		_ = c.Close()
+		return nil, &ConnectionClosedError{}
+	}
 	return res, nil
 }
 

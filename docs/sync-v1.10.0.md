@@ -105,6 +105,8 @@ Later commits of the range that touch these files are either in §3 or in the ne
   the header would no longer match.
 - `InitializeRejectedError` unwraps to the server's answer to `initialize`, so `errors.As` finds
   the `*Error` or `*HTTPError` it found before.
+- `Connect` fails with `ConnectionClosedError` when the server goes right after its answer. pi sets
+  the state to connected regardless.
 - The conformance client (`test/mcp-conformance`) is not ported; it runs the official suite from
   npm in pi's CI.
 

@@ -622,3 +622,36 @@ func TestSubscriptionFailures(t *testing.T) {
 	_, err = legacy.Listen(context.Background(), SubscriptionFilter{ToolsListChanged: true})
 	wantError(t, err, "subscriptions/listen needs a server on the stateless revision")
 }
+
+// goneTransport answers server/discover and closes at once.
+type goneTransport struct {
+	transportEvents
+	answer json.RawMessage
+}
+
+func (*goneTransport) Start(context.Context) error { return nil }
+func (*goneTransport) Close() error                { return nil }
+func (g *goneTransport) Send(_ context.Context, m Message) error {
+	if m.Method == "server/discover" {
+		g.emitMessage(Message{JSONRPC: "2.0", ID: m.ID, Result: g.answer})
+		g.emitClose()
+	}
+	return nil
+}
+
+// Go-only: a server that goes right after its answer is not reported as
+// connected; the stateless revision sends nothing more that would notice.
+func TestConnectFailsWhenTheServerGoesAfterItsAnswer(t *testing.T) {
+	// The long list keeps the client reading the answer while the close arrives.
+	versions := make([]string, 200_000)
+	for i := range versions {
+		versions[i] = "2026-07-28"
+	}
+	answer, _ := json.Marshal(object{"supportedVersions": versions, "capabilities": object{}})
+	c := NewClient(ClientOptions{Implementation: testImplementation, Protocol: ProtocolStateless})
+	_, err := c.Connect(context.Background(), &goneTransport{answer: answer})
+	var closed *ConnectionClosedError
+	if !errors.As(err, &closed) || c.State() != StateClosed {
+		t.Fatalf("%v, state %s", err, c.State())
+	}
+}
