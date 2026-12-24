@@ -156,9 +156,6 @@ func selectCatalog(groups []*catalogGroup, budget int) map[string]bool {
 	return shown
 }
 
-// localeCollator approximates JavaScript's localeCompare.
-var localeCollator = collate.New(language.Und)
-
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
 // section is the codemode section: the tools scripts can call, grouped by
@@ -189,6 +186,9 @@ func section(tools []*harness.ToolRegistration, namespaces []Namespace, budget i
 	for _, key := range keys {
 		ordered = append(ordered, groups[key])
 	}
+	// It approximates JavaScript's localeCompare. A Collator is not safe for
+	// concurrent use, so each section has its own.
+	collator := collate.New(language.Und)
 	slices.SortStableFunc(ordered, func(a, b *catalogGroup) int {
 		switch {
 		case a.namespace == nil:
@@ -196,7 +196,7 @@ func section(tools []*harness.ToolRegistration, namespaces []Namespace, budget i
 		case b.namespace == nil:
 			return 1
 		}
-		return localeCollator.CompareString(a.namespace.Name, b.namespace.Name)
+		return collator.CompareString(a.namespace.Name, b.namespace.Name)
 	})
 	shown := selectCatalog(ordered, budget)
 
