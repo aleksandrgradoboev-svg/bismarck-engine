@@ -571,7 +571,7 @@ func (vm *VM) wasmFree(ptr uint32) { _, _ = vm.call("wasm_free", uint64(ptr)) }
 // writeString copies s into guest memory NUL-terminated; the caller frees it.
 // Go strings carry bytes as they are, so WTF-8 from the guest round-trips.
 func (vm *VM) writeString(s string) (ptr, n uint32, err error) {
-	if len(s) >= math.MaxUint32 {
+	if uint64(len(s)) >= math.MaxUint32 {
 		return 0, 0, errors.New("quickjs: string too long")
 	}
 	n = uint32(len(s))

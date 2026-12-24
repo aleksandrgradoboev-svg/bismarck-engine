@@ -29,6 +29,12 @@ jobs:
           if [ -n "$out" ]; then echo "$out"; exit 1; fi
       - name: vet
         run: go vet ./...
+      # A constant past 32 bits compiles on every 64-bit system and breaks the
+      # build here. Build only: codemode's time limits do not hold on wazero's
+      # interpreter, which is all it has for 386.
+      - name: build for 32 bits
+        if: runner.os == 'Linux'
+        run: GOARCH=386 go build ./...
       - name: test
         run: go test -count=1 ./...
       # Durable code mode starts calls, delivers results and commits on

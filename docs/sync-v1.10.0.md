@@ -6,6 +6,10 @@ scope of `UPSTREAM.md` (E1/E3), 324 non-merge commits touch the core sources (`a
 `coding-agent` outside its host paths, `mcp`, `codemode`, `schema`, `telemetry`), and 925 touch
 `durable` or `chord`.
 
+**Goes out as v0.5.0:** sections 1 to 14, that is everything in scope but `durable` and `chord`. With
+them go the 1.4.0 catalog and Azure Chat Completions (`sync-v1.4.0.md`, section 4) and the re-check of
+v1.2.0 (`sync-v1.2.0.md`, section 6). Still open: the durable catch-up, for the version after it.
+
 This range is not taken whole. It is taken in batches by what an embedding host gains, each
 triaged from the diffs of the files it touches (every commit that touched those files in the
 range, not the subjects), and closed against the same file list.
