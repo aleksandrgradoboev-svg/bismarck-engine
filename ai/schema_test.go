@@ -2,7 +2,6 @@ package ai
 
 import (
 	"encoding/json"
-	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -104,15 +103,6 @@ func TestValidateToolArgumentsPreservesRefNull(t *testing.T) {
 	}
 	if v, present := args["value"]; !present || v != nil {
 		t.Fatalf("value must stay an explicit null: %#v", args)
-	}
-}
-
-func TestValidateToolArgumentsWrongType(t *testing.T) {
-	tool := Tool{Name: "calc", Parameters: Object(Prop("items", ArrayOf(String())))}
-	tc := ToolCall{Name: "calc", Arguments: map[string]any{"items": "not-an-array"}}
-	_, err := ValidateToolArguments(tool, tc)
-	if err == nil {
-		t.Fatal("expected validation error for wrong type")
 	}
 }
 
@@ -221,158 +211,8 @@ func TestAdditionalPropertiesFalseRejectsExtraKey(t *testing.T) {
 	}
 }
 
-// TestJSNumber locks jsNumber to ECMA-262 StringToNumber. Every vector below
-// was verified against node (Number(s) with Number.isFinite/isInteger gates).
-func TestJSNumber(t *testing.T) {
-	inf := math.Inf(1)
-	cases := []struct {
-		in   string
-		want float64
-		ok   bool // ok=false means NaN
-	}{
-		{" 12 ", 12, true},
-		{"5", 5, true},
-		{"01", 1, true},
-		{"08", 8, true},
-		{"0x10", 16, true},
-		{"0X10", 16, true},
-		{"0xFF", 255, true},
-		{"0b101", 5, true},
-		{"0B11", 3, true},
-		{"0o17", 15, true},
-		{"0O7", 7, true},
-		{"+5", 5, true},
-		{"-5", -5, true},
-		{"1e3", 1000, true},
-		{"1E3", 1000, true},
-		{"1e+3", 1000, true},
-		{"1.2e-3", 0.0012, true},
-		{".5", 0.5, true},
-		{"-.5", -0.5, true},
-		{"+.5", 0.5, true},
-		{"5.", 5, true},
-		{"1.", 1, true},
-		{"", 0, true},   // Number("") === 0
-		{"  ", 0, true}, // Number("  ") === 0
-		{" \t\n12 ", 12, true},
-		{"\u00a05\u00a0", 5, true}, // NBSP is JS whitespace
-		{"\ufeff5", 5, true},       // ZWNBSP/BOM is JS whitespace
-		{"Infinity", inf, true},
-		{"-Infinity", -inf, true},
-		{" Infinity ", inf, true},
-		{"1e1000", inf, true}, // overflow → Infinity (then isFinite gates)
-		// NaN vectors (ok=false):
-		{"1_0", 0, false},
-		{"0b1_0", 0, false},
-		{"NaN", 0, false},
-		{"0x", 0, false},
-		{"0b12", 0, false},
-		{"0o18", 0, false},
-		{"-0x10", 0, false},
-		{"+0x10", 0, false},
-		{"12abc", 0, false},
-		{"0x1p4", 0, false},
-		{"0.5.5", 0, false},
-		{"+", 0, false},
-		{"-", 0, false},
-		{".", 0, false},
-		{"e3", 0, false},
-		{"\u00855", 0, false}, // NEL is NOT JS whitespace (Go unicode.IsSpace says yes)
-		{"\u200b5", 0, false}, // ZWSP is not whitespace
-	}
-	for _, c := range cases {
-		got, ok := jsNumber(c.in)
-		if ok != c.ok {
-			t.Errorf("jsNumber(%q) ok = %v, want %v", c.in, ok, c.ok)
-			continue
-		}
-		if ok && got != c.want {
-			t.Errorf("jsNumber(%q) = %v, want %v", c.in, got, c.want)
-		}
-	}
-}
-
-// TestNumberCoercionJSSemantics locks string→number coercion to pi
-// validation.ts:83-92 (Number(value) gated by Number.isFinite, with the
-// trim-guard against ""→0). Vectors node-verified.
-func TestNumberCoercionJSSemantics(t *testing.T) {
-	num := Number()
-	cases := []struct {
-		in   string
-		want any // string means "not coerced"
-	}{
-		{" 12 ", float64(12)},
-		{"0x10", float64(16)},
-		{"0b101", float64(5)},
-		{"0o17", float64(15)},
-		{"+5", float64(5)},
-		{"1e3", float64(1000)},
-		{".5", 0.5},
-		{"5.", float64(5)},
-		{"1_0", "1_0"},           // JS Number("1_0") is NaN
-		{"Infinity", "Infinity"}, // parses in JS but Number.isFinite rejects
-		{"-Infinity", "-Infinity"},
-		{"1e1000", "1e1000"}, // overflow → Infinity → rejected
-		{"NaN", "NaN"},
-		{"", ""},     // trim-guard: empty never coerces (would be 0 in JS)
-		{"  ", "  "}, // whitespace-only never coerces
-		{"12abc", "12abc"},
-	}
-	for _, c := range cases {
-		if got := num.Coerce(c.in); got != c.want {
-			t.Errorf("number Coerce(%q) = %#v, want %#v", c.in, got, c.want)
-		}
-	}
-}
-
-// TestIntegerCoercionJSSemantics locks pi validation.ts:93-101
-// (Number.isInteger gate).
-func TestIntegerCoercionJSSemantics(t *testing.T) {
-	integer := Integer()
-	cases := []struct {
-		in   string
-		want any
-	}{
-		{" 12 ", float64(12)},
-		{"0x10", float64(16)},
-		{"5.", float64(5)},
-		{"1e3", float64(1000)},
-		{".5", ".5"}, // 0.5 is not an integer
-		{"1.5", "1.5"},
-		{"Infinity", "Infinity"}, // Number.isInteger(Infinity) is false
-		{"1_0", "1_0"},
-		{"NaN", "NaN"},
-		{"", ""},
-	}
-	for _, c := range cases {
-		if got := integer.Coerce(c.in); got != c.want {
-			t.Errorf("integer Coerce(%q) = %#v, want %#v", c.in, got, c.want)
-		}
-	}
-}
-
-// TestMatchesJSONTypeRejectsNonFinite: TypeBox's number guard is
-// Number.isFinite (guard.mjs IsNumber), so NaN/±Inf must not validate as
-// number or integer.
-func TestMatchesJSONTypeRejectsNonFinite(t *testing.T) {
-	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		if matchesJSONType(v, "number") {
-			t.Errorf("matchesJSONType(%v, number) = true, want false", v)
-		}
-		if matchesJSONType(v, "integer") {
-			t.Errorf("matchesJSONType(%v, integer) = true, want false", v)
-		}
-	}
-	if !matchesJSONType(float64(5), "number") || !matchesJSONType(float64(5), "integer") {
-		t.Error("finite integral float must match number and integer")
-	}
-	if matchesJSONType(0.5, "integer") {
-		t.Error("0.5 must not match integer")
-	}
-}
-
-// TestKeywordEnforcement locks G2: TypeBox-checked keywords must be enforced
-// with TypeBox en_US message wording.
+// TestKeywordEnforcement: the common keywords are enforced, with pi-schema's
+// messages.
 func TestKeywordEnforcement(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -381,18 +221,18 @@ func TestKeywordEnforcement(t *testing.T) {
 		bad    any
 		msg    string // expected substring of the validation error
 	}{
-		{"pattern", `{"type":"string","pattern":"^a+$"}`, "aaa", "bbb", `v: must match pattern "^a+$"`},
-		{"minLength", `{"type":"string","minLength":2}`, "ab", "a", "v: must not have fewer than 2 characters"},
-		{"maxLength", `{"type":"string","maxLength":2}`, "ab", "abc", "v: must not have more than 2 characters"},
-		{"minItems", `{"type":"array","items":{"type":"integer"},"minItems":2}`, []any{float64(1), float64(2)}, []any{float64(1)}, "v: must not have fewer than 2 items"},
-		{"maxItems", `{"type":"array","items":{"type":"integer"},"maxItems":1}`, []any{float64(1)}, []any{float64(1), float64(2)}, "v: must not have more than 1 items"},
-		{"minimum", `{"type":"number","minimum":5}`, float64(5), float64(4), "v: must be >= 5"},
-		{"maximum", `{"type":"number","maximum":5}`, float64(5), float64(6), "v: must be <= 5"},
-		{"exclusiveMinimum", `{"type":"number","exclusiveMinimum":5}`, float64(6), float64(5), "v: must be > 5"},
-		{"exclusiveMaximum", `{"type":"number","exclusiveMaximum":5}`, float64(4), float64(5), "v: must be < 5"},
-		{"multipleOf", `{"type":"number","multipleOf":3}`, float64(9), float64(7), "v: must be multiple of 3"},
-		{"multipleOf-float", `{"type":"number","multipleOf":0.1}`, 0.3, 0.35, "v: must be multiple of 0.1"},
-		{"const", `{"type":"string","const":"x"}`, "x", "y", "v: must be equal to constant"},
+		{"pattern", `{"type":"string","pattern":"^a+$"}`, "aaa", "bbb", `v: expected to match ^a+$`},
+		{"minLength", `{"type":"string","minLength":2}`, "ab", "a", "v: expected at least 2 characters"},
+		{"maxLength", `{"type":"string","maxLength":2}`, "ab", "abc", "v: expected at most 2 characters"},
+		{"minItems", `{"type":"array","items":{"type":"integer"},"minItems":2}`, []any{float64(1), float64(2)}, []any{float64(1)}, "v: expected at least 2 items"},
+		{"maxItems", `{"type":"array","items":{"type":"integer"},"maxItems":1}`, []any{float64(1)}, []any{float64(1), float64(2)}, "v: expected at most 1 items"},
+		{"minimum", `{"type":"number","minimum":5}`, float64(5), float64(4), "v: expected >= 5"},
+		{"maximum", `{"type":"number","maximum":5}`, float64(5), float64(6), "v: expected <= 5"},
+		{"exclusiveMinimum", `{"type":"number","exclusiveMinimum":5}`, float64(6), float64(5), "v: expected > 5"},
+		{"exclusiveMaximum", `{"type":"number","exclusiveMaximum":5}`, float64(4), float64(5), "v: expected < 5"},
+		{"multipleOf", `{"type":"number","multipleOf":3}`, float64(9), float64(7), "v: expected a multiple of 3"},
+		{"multipleOf-float", `{"type":"number","multipleOf":0.1}`, 0.3, 0.35, "v: expected a multiple of 0.1"},
+		{"const", `{"type":"string","const":"x"}`, "x", "y", "v: expected \"x\""},
 		{"const-null", `{"type":"null","const":null}`, nil, nil, ""},
 	}
 	for _, c := range cases {
@@ -414,19 +254,6 @@ func TestKeywordEnforcement(t *testing.T) {
 		} else if !strings.Contains(err.Error(), c.msg) {
 			t.Errorf("%s: error %q does not contain %q", c.name, err.Error(), c.msg)
 		}
-	}
-}
-
-// TestUnenforceablePatternSkipped: JS-valid patterns Go's RE2 cannot compile
-// (lookaround) are skipped without error rather than failing every value.
-func TestUnenforceablePatternSkipped(t *testing.T) {
-	var prop Schema
-	if err := json.Unmarshal([]byte(`{"type":"string","pattern":"^(?=.*a).*$"}`), &prop); err != nil {
-		t.Fatal(err)
-	}
-	tool := Tool{Name: "t", Parameters: Object(Prop("v", &prop))}
-	if _, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: map[string]any{"v": "anything"}}); err != nil {
-		t.Fatalf("unenforceable pattern should be skipped, got: %v", err)
 	}
 }
 
@@ -501,6 +328,7 @@ func TestSchemaCloneNoAliasing(t *testing.T) {
 		HasConst:          true,
 		Format:            "uuid",
 		Nullable:          true,
+		Bool:              &b,
 		AnyOf:             []*Schema{{Type: "string"}},
 		OneOf:             []*Schema{{Type: "number"}},
 		AllOf:             []*Schema{{Type: "boolean"}},
@@ -539,6 +367,7 @@ func TestSchemaCloneNoAliasing(t *testing.T) {
 	if reflect.ValueOf(src.Extra["x-note"]).Pointer() == reflect.ValueOf(cp.Extra["x-note"]).Pointer() {
 		t.Error("Clone aliases Extra values")
 	}
+	src.Bool, cp.Bool = nil, nil // a boolean schema serializes as its boolean alone
 	if got, want := mustJSON(t, cp), mustJSON(t, src); got != want {
 		t.Errorf("Clone changed schema:\n got: %s\nwant: %s", got, want)
 	}
@@ -605,5 +434,19 @@ func TestValidateToolArgumentsReportsMalformedArguments(t *testing.T) {
 	_, err := ValidateToolArguments(tool, toolCall)
 	if err == nil || err.Error() != `Invalid arguments for tool "echo": Unexpected token` {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A number past float64 goes out as null, as pi's JSON.stringify writes it,
+// and does not fail the request.
+func TestSchemaOverflowingNumber(t *testing.T) {
+	var s Schema
+	source := `{"maximum":1e999,"enum":[1e999,{"a":1e999}],"const":1e999,"default":1e999,"x":[1e999]}`
+	if err := json.Unmarshal([]byte(source), &s); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"maximum":null,"enum":[null,{"a":null}],"const":null,"default":null,"x":[null]}`
+	if got := mustJSON(t, &s); got != want {
+		t.Errorf("got %s\nwant %s", got, want)
 	}
 }

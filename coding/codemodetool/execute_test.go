@@ -952,7 +952,7 @@ func TestRunsWithoutSession(t *testing.T) {
 func TestNonObjectArguments(t *testing.T) {
 	h := setup(t, coding.SessionOptions{})
 	text := resultText(t, h.run(`try { await tools.echo(5); } catch (e) { return e.message; }`))
-	want := "Validation failed for tool \"echo\":\n  - root: must be object\n\nReceived arguments:\n5"
+	want := "Validation failed for tool \"echo\":\n  - root: expected object, got integer\n\nReceived arguments:\n5"
 	if text != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", text, want)
 	}

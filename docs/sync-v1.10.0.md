@@ -433,12 +433,7 @@ files and checked against this journal: the ones below had no decision, or one f
 | `3e4f87265`, `139707002` | Qwen Token Plan: a key per plan, then the region's; the individual CN plan | `envkeys.go`, catalog | ported |
 | Anthropic SDK 0.129.0 | the OAuth beta joins `anthropic-beta` by a bare comma | `anthropic_federation.go` | ported; §12 said the SDK had nothing to port, and the federation capture had not been retaken |
 
-**Not done yet: `6536f8012`** (with `fab2c5353`, `8ffea8a1b`, `2bd2c2d0a`, `20c637b1a`, `af79b0c3d`,
-`55a5c6914`). pi checks tool arguments with its own package, `pi-schema`, instead of TypeBox. The
-model sees other error texts (`expected number, got string`, was `must be number`), every error of an
-array instead of the first, and more is coerced (one value for an array, `null` for an omitted optional
-property). §3 filed the commit as a README change. It is a module of its own and the next step;
-the engine keeps TypeBox's behavior until then, and `ai/testdata/tuple-items` stays at 59ca40cf.
+pi's own argument validation, `6536f8012` and its follow-ups, is §14.
 
 Not taken:
 
@@ -483,5 +478,51 @@ What changes for a host:
 
 Oracles taken again at bd6ea5c9: anthropic-sse, pi-messages-events, anthropic-on-response; from 1.10.0:
 anthropic-federation, default models. The other captures of `ai/` were run too: they differ from the
-files kept only in versions, except tuple-items (above) and tools-only, which reads a helper pi has since
+files kept only in versions, except tuple-items (replaced in §14) and tools-only, which reads a helper pi has since
 renamed.
+
+## 14. Argument validation: pi-schema (2026-12-23)
+
+`6536f8012` with `fab2c5353`, `8ffea8a1b`, `2bd2c2d0a`, `20c637b1a`, `af79b0c3d`, `55a5c6914`: pi checks
+tool arguments with its own package, `packages/schema`, instead of TypeBox. §3 had filed the commit as a
+README change.
+
+`internal/jsonschema` is the port: JSON Schema 2020-12 and draft 7, all 21 formats, coercion in pi's
+three passes, pi's error texts. `ai.Schema` validates with it (`ai/schemacheck.go`); the validator is
+cached by the schema's JSON text, since a `Schema` can be changed in place.
+
+What changes for a host:
+
+- The model reads other errors: `- count: expected number, got string` (was `must be number`), one line
+  per failing keyword, every failing item of an array.
+- More is enforced: `$ref`, `not`, `if`, `patternProperties`, `contains`, `uniqueItems`, `unevaluated*`,
+  formats, and every other keyword of the two drafts.
+- More is coerced, for plain JSON Schema tools (MCP) too: one value for an array, `"3.5"` to 3 for an
+  integer, `null` to `"null"` for a required string. `null` for an optional property is still dropped.
+- **Breaking** in `ai.Schema`: `Bool` is new, a boolean schema (one among `properties` failed the decode). A list
+  of types other than `[T, "null"]` is in `Extra["type"]`; `Type` held the last of them, and that one
+  went to the provider. Objects inside `Enum`, `Const`, `Default` and `Extra` of a decoded schema are
+  `ai.OrderedObject`, so they go to the provider in the order they came in. A malformed keyword is kept
+  in `Extra` instead of failing the decode or being dropped.
+- Strict sampling refuses tuple and boolean schemas with pi's reasons.
+
+Differences from pi, on purpose:
+
+- A `pattern` JavaScript cannot compile is not enforced; pi fails every call of the tool. Neither is one
+  whose match runs into the step limit; pi has no limit. Patterns run on Go's `regexp`, or on a
+  backtracking matcher when they need lookaround or back references.
+- A value or a reference nested 10,000 levels deep is an error. In JavaScript it is a `RangeError`; in
+  Go a stack overflow would end the process.
+- TypeBox's JavaScript types (`bigint`, `undefined`) and pi-schema's `bytes` accept nothing: JSON has no
+  such values.
+- Host names with right-to-left letters are checked by RFC 5893, not by Node's URL parser; the two
+  disagree on some names that mix directions.
+
+Oracles: the JSON-Schema-Test-Suite as pi vendors it (4,213 tests, the same 9 known failures as pi's);
+`ai/testdata/tool-arguments`, every call pi's validation tests make plus generated ones, compared with
+pi's returned arguments or whole error message (36,000 more generated cases were compared once, without
+a difference); `internal/jsonschema/testdata/formats`, pi's formats and JavaScript's regular
+expressions. `ai/testdata/tuple-items` is gone, its cases are in tool-arguments.
+
+Not taken: pi-schema's builders and `Static` types (`ai`'s builders do this; `6291b9bcc` only extends those
+types to TypeBox schemas), `equal`, `validate`.
